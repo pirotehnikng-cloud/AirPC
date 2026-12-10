@@ -7,6 +7,7 @@ export interface CleanableItem {
   sizeBytes: number;
   fileCount: number;
   isDir: boolean;
+  modifiedAtMs?: number | null;
 }
 
 export interface CategoryScan {

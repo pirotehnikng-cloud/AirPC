@@ -20,3 +20,41 @@ export function formatDuration(ms: number, lang: Lang): string {
   const sec = (ms / 1000).toFixed(1);
   return lang === "ru" ? `${sec} сек` : `${sec} s`;
 }
+
+export function formatDateShort(ms: number | null | undefined, lang: Lang): string {
+  if (!ms) return "—";
+  const locale = lang === "ru" ? "ru-RU" : "en-US";
+  return new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(ms));
+}
+
+export function formatDateTime(ms: number | null | undefined, lang: Lang): string {
+  if (!ms) return "—";
+  const locale = lang === "ru" ? "ru-RU" : "en-US";
+  return new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(ms));
+}
+
+export function formatRelativeAge(ms: number | null | undefined, lang: Lang): string {
+  if (!ms) return "";
+  const diffDays = Math.max(0, Math.floor((Date.now() - ms) / 86_400_000));
+  if (diffDays === 0) return lang === "ru" ? "сегодня" : "today";
+  if (diffDays === 1) return lang === "ru" ? "вчера" : "yesterday";
+  if (diffDays < 30) {
+    return lang === "ru" ? `${diffDays} дн. назад` : `${diffDays}d ago`;
+  }
+  const months = Math.floor(diffDays / 30);
+  if (months < 12) {
+    return lang === "ru" ? `${months} мес. назад` : `${months}mo ago`;
+  }
+  const years = Math.floor(months / 12);
+  return lang === "ru" ? `${years} г. назад` : `${years}y ago`;
+}

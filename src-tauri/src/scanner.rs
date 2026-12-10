@@ -3,7 +3,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// A single cleanable file or directory inside a category.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -15,6 +15,7 @@ pub struct CleanableItem {
     pub size_bytes: u64,
     pub file_count: u64,
     pub is_dir: bool,
+    pub modified_at_ms: Option<u64>,
 }
 
 /// A logical category of safe-to-clean items.
@@ -75,6 +76,14 @@ fn measure_path(path: &Path) -> (u64, u64, bool) {
     (total_bytes, file_count, true)
 }
 
+/// Returns last-modified timestamp in Unix milliseconds if available.
+fn get_modified_ms(path: &Path) -> Option<u64> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?;
+    let dur = modified.duration_since(UNIX_EPOCH).ok()?;
+    Some(dur.as_millis() as u64)
+}
+
 /// Measures a list of candidate paths in parallel and keeps only non-empty existing items.
 fn collect_items(category_id: &str, candidates: Vec<Candidate>) -> Vec<CleanableItem> {
     let mut items: Vec<CleanableItem> = candidates
@@ -85,6 +94,7 @@ fn collect_items(category_id: &str, candidates: Vec<Candidate>) -> Vec<Cleanable
                 return None;
             }
             let path_str = cand.path.to_string_lossy().to_string();
+            let modified_at_ms = get_modified_ms(&cand.path);
             Some(CleanableItem {
                 id: format!("{category_id}:{path_str}"),
                 name: cand.name,
@@ -92,6 +102,7 @@ fn collect_items(category_id: &str, candidates: Vec<Candidate>) -> Vec<Cleanable
                 size_bytes,
                 file_count,
                 is_dir,
+                modified_at_ms,
             })
         })
         .collect();

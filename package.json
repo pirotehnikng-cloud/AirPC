@@ -1,7 +1,7 @@
 {
   "name": "airpc",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "AirPC — Human-friendly PC X-ray and safe cache cleaner built with Rust & Tauri v2",
   "scripts": {

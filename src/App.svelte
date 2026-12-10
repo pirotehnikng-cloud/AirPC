@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import {
+    Calendar,
     Check,
     ChevronDown,
     ChevronRight,
@@ -9,14 +10,23 @@
     FolderArchive,
     Globe,
     HardDrive,
+    HelpCircle,
+    Info,
     MessageSquare,
     RefreshCw,
     ShieldCheck,
     Sparkles,
     Trash2,
     Wrench,
+    X,
   } from "lucide-svelte";
-  import { formatBytes, formatDuration } from "./lib/format";
+  import {
+    formatBytes,
+    formatDateShort,
+    formatDateTime,
+    formatDuration,
+    formatRelativeAge,
+  } from "./lib/format";
   import { detectInitialLang, translations } from "./lib/i18n";
   import type { CleanResult, Lang, ScanResult } from "./lib/types";
 
@@ -29,6 +39,9 @@
   let errorMessage = $state<string | null>(null);
   let isDemoMode = $state(false);
   let copied = $state(false);
+
+  let showAboutModal = $state(false);
+  let showConfirmModal = $state(false);
 
   // Selected item IDs (default: all non-empty items checked after scan)
   let selectedIds = $state<Set<string>>(new Set());
@@ -66,7 +79,24 @@
     return paths;
   });
 
+  const selectedCategorySummary = $derived.by(() => {
+    if (!scanResult) return [];
+    return scanResult.categories
+      .map((cat) => {
+        const items = cat.items.filter((i) => selectedIds.has(i.id));
+        const bytes = items.reduce((acc, i) => acc + i.sizeBytes, 0);
+        return {
+          id: cat.id,
+          count: items.length,
+          bytes,
+        };
+      })
+      .filter((c) => c.count > 0);
+  });
+
   function buildDemoScan(withDevtools: boolean): ScanResult {
+    const now = Date.now();
+    const day = 86_400_000;
     const categories = [
       {
         id: "messengers",
@@ -80,6 +110,7 @@
             sizeBytes: 3_640_000_000,
             fileCount: 1420,
             isDir: true,
+            modifiedAtMs: now - 2 * day,
           },
           {
             id: "messengers:discord",
@@ -88,6 +119,7 @@
             sizeBytes: 1_180_000_000,
             fileCount: 830,
             isDir: true,
+            modifiedAtMs: now - 5 * day,
           },
         ],
       },
@@ -103,6 +135,7 @@
             sizeBytes: 1_750_000_000,
             fileCount: 3120,
             isDir: true,
+            modifiedAtMs: now - 1 * day,
           },
           {
             id: "browsers:edge",
@@ -111,6 +144,7 @@
             sizeBytes: 560_000_000,
             fileCount: 910,
             isDir: true,
+            modifiedAtMs: now - 14 * day,
           },
         ],
       },
@@ -126,6 +160,7 @@
             sizeBytes: 2_890_000_000,
             fileCount: 1,
             isDir: false,
+            modifiedAtMs: now - 95 * day,
           },
           {
             id: "installers:exe",
@@ -134,6 +169,7 @@
             sizeBytes: 260_000_000,
             fileCount: 1,
             isDir: false,
+            modifiedAtMs: now - 48 * day,
           },
         ],
       },
@@ -149,6 +185,7 @@
             sizeBytes: 940_000_000,
             fileCount: 412,
             isDir: true,
+            modifiedAtMs: now - 21 * day,
           },
         ],
       },
@@ -167,6 +204,7 @@
             sizeBytes: 3_900_000_000,
             fileCount: 12400,
             isDir: true,
+            modifiedAtMs: now - 63 * day,
           },
           {
             id: "devtools:nm",
@@ -175,6 +213,7 @@
             sizeBytes: 1_500_000_000,
             fileCount: 28100,
             isDir: true,
+            modifiedAtMs: now - 110 * day,
           },
         ],
       });
@@ -216,6 +255,11 @@
     }
   }
 
+  async function confirmAndClean() {
+    showConfirmModal = false;
+    await runClean();
+  }
+
   async function runClean() {
     if (selectedPaths.length === 0) return;
     isCleaning = true;
@@ -246,7 +290,6 @@
 
   async function refreshAfterClean() {
     if (!isTauriRuntime()) {
-      // Remove cleaned items in demo mode
       if (!scanResult) return;
       const remaining = scanResult.categories.map((cat) => {
         const items = cat.items.filter((i) => !selectedIds.has(i.id));
@@ -342,8 +385,8 @@
 
 <div class="min-h-screen bg-slate-950 text-slate-100">
   <!-- Top Header -->
-  <header class="border-b border-slate-800/80 bg-slate-900/60 backdrop-blur">
-    <div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-900/85 backdrop-blur">
+    <div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-3.5">
       <div class="flex items-center gap-3.5">
         <img
           src="/logo.jpg"
@@ -356,20 +399,38 @@
             <span
               class="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300"
             >
-              v0.1
+              v0.2.0
             </span>
           </div>
           <p class="text-xs text-slate-400">{t.tagline}</p>
         </div>
       </div>
 
-      <div class="flex items-center gap-3">
-        <div
-          class="hidden items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300 sm:flex"
-        >
-          <ShieldCheck class="h-3.5 w-3.5" />
-          <span>{t.safetyPill}</span>
+      <div class="flex items-center gap-2.5">
+        <!-- Safety Pill with Hover Tooltip -->
+        <div class="group/safety relative hidden sm:block">
+          <div
+            class="flex cursor-help items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300"
+          >
+            <ShieldCheck class="h-3.5 w-3.5" />
+            <span>{t.safetyPill}</span>
+          </div>
+          <div
+            class="pointer-events-none absolute right-0 top-full z-40 mt-2 w-72 rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs leading-relaxed text-slate-200 opacity-0 shadow-xl transition-opacity duration-150 group-hover/safety:opacity-100"
+          >
+            {t.safetyTooltip}
+          </div>
         </div>
+
+        <!-- About Button -->
+        <button
+          type="button"
+          onclick={() => (showAboutModal = true)}
+          class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
+        >
+          <Info class="h-3.5 w-3.5 text-sky-400" />
+          <span>{t.aboutBtn}</span>
+        </button>
 
         <!-- RU / EN Switcher -->
         <div
@@ -513,7 +574,7 @@
           {#if scanResult && selectedPaths.length > 0}
             <button
               type="button"
-              onclick={runClean}
+              onclick={() => (showConfirmModal = true)}
               disabled={isCleaning || isScanning}
               class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -528,21 +589,32 @@
         </div>
       </div>
 
-      <!-- Developer Mode Toggle -->
+      <!-- Developer Mode Toggle with Info Tooltip -->
       <div
         class="mt-4 flex items-center justify-between gap-3 border-t border-slate-800/80 pt-3.5"
       >
-        <label class="flex cursor-pointer items-center gap-2.5 text-sm">
-          <input
-            type="checkbox"
-            bind:checked={includeDevtools}
-            class="h-4 w-4 rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500"
-          />
-          <span class="font-medium text-slate-200">{t.devToggleLabel}</span>
-          <span class="hidden text-xs text-slate-400 sm:inline">
-            — {t.devToggleHint}
-          </span>
-        </label>
+        <div class="flex items-center gap-2">
+          <label class="flex cursor-pointer items-center gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              bind:checked={includeDevtools}
+              class="h-4 w-4 rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500"
+            />
+            <span class="font-medium text-slate-200">{t.devToggleLabel}</span>
+            <span class="hidden text-xs text-slate-400 sm:inline">
+              — {t.devToggleHint}
+            </span>
+          </label>
+
+          <div class="group/dev relative">
+            <HelpCircle class="h-4 w-4 cursor-help text-slate-500 hover:text-sky-400" />
+            <div
+              class="pointer-events-none absolute bottom-full left-0 z-40 mb-2 w-72 rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs leading-relaxed text-slate-200 opacity-0 shadow-xl transition-opacity duration-150 group-hover/dev:opacity-100"
+            >
+              {t.devTooltip}
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -567,6 +639,7 @@
             title: cat.id,
             description: "",
             safetyNote: "",
+            tooltipDetail: "",
           }}
           {@const Icon = categoryIcon(cat.id)}
           {@const isExpanded = expandedCategories.has(cat.id)}
@@ -610,6 +683,20 @@
                     >
                       {t.itemsFound(cat.items.length)}
                     </span>
+
+                    <!-- Category Info Popover -->
+                    {#if copy.tooltipDetail}
+                      <div class="group/cat relative">
+                        <HelpCircle
+                          class="h-4 w-4 cursor-help text-slate-500 transition hover:text-sky-400"
+                        />
+                        <div
+                          class="pointer-events-none absolute bottom-full left-0 z-40 mb-2 w-72 rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs leading-relaxed text-slate-200 opacity-0 shadow-xl transition-opacity duration-150 group-hover/cat:opacity-100"
+                        >
+                          {copy.tooltipDetail}
+                        </div>
+                      </div>
+                    {/if}
                   </div>
                   <p class="text-sm text-slate-300">{copy.description}</p>
                   <p class="text-xs text-emerald-300/90">{copy.safetyNote}</p>
@@ -657,8 +744,12 @@
                 class="divide-y divide-slate-800/60 border-t border-slate-800/80 bg-slate-950/50"
               >
                 {#each cat.items as item (item.id)}
+                  {@const shortDate = formatDateShort(item.modifiedAtMs, lang)}
+                  {@const relAge = formatRelativeAge(item.modifiedAtMs, lang)}
+                  {@const fullDate = formatDateTime(item.modifiedAtMs, lang)}
+
                   <label
-                    class="flex cursor-pointer items-center justify-between gap-4 px-5 py-2.5 transition hover:bg-slate-900/60"
+                    class="group/item relative flex cursor-pointer items-center justify-between gap-4 px-5 py-2.5 transition hover:bg-slate-900/80"
                   >
                     <div class="flex min-w-0 items-center gap-3">
                       <input
@@ -668,20 +759,60 @@
                         class="h-4 w-4 shrink-0 rounded border-slate-600 bg-slate-800 text-sky-500"
                       />
                       <div class="min-w-0">
-                        <p class="truncate text-sm font-medium text-slate-200">
-                          {item.name}
-                        </p>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <p class="truncate text-sm font-medium text-slate-200">
+                            {item.name}
+                          </p>
+                          {#if item.modifiedAtMs}
+                            <span
+                              class="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-slate-900/90 px-1.5 py-0.5 text-[11px] text-slate-400"
+                            >
+                              <Calendar class="h-3 w-3 text-slate-500" />
+                              <span>{shortDate}</span>
+                              {#if relAge}
+                                <span class="text-slate-500">({relAge})</span>
+                              {/if}
+                            </span>
+                          {/if}
+                        </div>
                         <p class="truncate text-xs text-slate-500">
                           {item.path}
                         </p>
                       </div>
                     </div>
+
                     <div class="shrink-0 text-right">
                       <p class="text-sm font-semibold text-slate-200">
                         {formatBytes(item.sizeBytes, lang)}
                       </p>
                       <p class="text-[11px] text-slate-500">
                         {t.filesCount(item.fileCount)}
+                      </p>
+                    </div>
+
+                    <!-- Hover Details Tooltip -->
+                    <div
+                      class="pointer-events-none absolute bottom-full left-12 z-40 mb-1.5 hidden w-96 max-w-[calc(100%-3rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-3.5 text-xs shadow-2xl backdrop-blur group-hover/item:block"
+                    >
+                      <p class="font-semibold text-white">{item.name}</p>
+                      <p class="mt-1 break-all font-mono text-[11px] text-slate-400">
+                        {item.path}
+                      </p>
+                      <div class="mt-2 grid grid-cols-2 gap-2 border-t border-slate-800 pt-2 text-[11px]">
+                        <div>
+                          <span class="text-slate-400">{t.modifiedLabel}:</span>
+                          <span class="ml-1 font-medium text-slate-200">{fullDate}</span>
+                        </div>
+                        <div>
+                          <span class="text-slate-400">{t.typeLabel}:</span>
+                          <span class="ml-1 font-medium text-slate-200">
+                            {item.isDir ? t.typeFolder : t.typeFile}
+                          </span>
+                        </div>
+                      </div>
+                      <p class="mt-2 flex items-center gap-1.5 text-[11px] text-emerald-300">
+                        <ShieldCheck class="h-3.5 w-3.5 shrink-0" />
+                        <span>{t.itemTrashHint}</span>
                       </p>
                     </div>
                   </label>
@@ -693,4 +824,153 @@
       </section>
     {/if}
   </main>
+
+  <!-- About Modal -->
+  {#if showAboutModal}
+    <div
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="about-title"
+    >
+      <div
+        class="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl"
+      >
+        <div class="flex items-start justify-between gap-4">
+          <div class="flex items-center gap-3.5">
+            <img
+              src="/logo.jpg"
+              alt="AirPC"
+              class="h-12 w-12 rounded-xl border border-slate-700 object-cover"
+            />
+            <div>
+              <h2 id="about-title" class="text-lg font-bold text-white">
+                {t.aboutTitle}
+              </h2>
+              <p class="text-xs text-sky-300">{t.aboutSubtitle}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onclick={() => (showAboutModal = false)}
+            class="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label={t.closeBtn}
+          >
+            <X class="h-5 w-5" />
+          </button>
+        </div>
+
+        <p class="mt-4 text-sm leading-relaxed text-slate-300">
+          {t.aboutBody}
+        </p>
+
+        <div class="mt-4 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-4">
+          <p class="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+            <ShieldCheck class="h-4 w-4" />
+            <span>{t.aboutGuaranteesTitle}</span>
+          </p>
+          <ul class="mt-2 space-y-1.5 text-xs text-slate-200">
+            {#each t.aboutGuarantees as point}
+              <li class="flex items-start gap-2">
+                <span class="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+                <span>{point}</span>
+              </li>
+            {/each}
+          </ul>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4 text-xs text-slate-400">
+          <span>{t.aboutStackLabel}</span>
+          <span>{t.aboutLicenseLabel}</span>
+        </div>
+
+        <div class="mt-4 flex items-center justify-between gap-3">
+          <a
+            href="https://github.com/pirotehnikng-cloud/AirPC"
+            target="_blank"
+            rel="noreferrer"
+            class="text-xs font-medium text-sky-400 underline-offset-2 hover:underline"
+          >
+            {t.aboutGithubLabel}
+          </a>
+          <button
+            type="button"
+            onclick={() => (showAboutModal = false)}
+            class="cursor-pointer rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-700"
+          >
+            {t.closeBtn}
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  <!-- Pre-Clean Confirmation Modal -->
+  {#if showConfirmModal}
+    <div
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-title"
+    >
+      <div
+        class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl"
+      >
+        <div class="flex items-start gap-3">
+          <div
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400"
+          >
+            <Trash2 class="h-5 w-5" />
+          </div>
+          <div>
+            <h2 id="confirm-title" class="text-base font-bold text-white">
+              {t.confirmTitle}
+            </h2>
+            <p class="mt-1 text-sm font-medium text-sky-300">
+              {t.confirmSubtitle(
+                selectedPaths.length,
+                formatBytes(selectedBytes, lang)
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-4 space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+          {#each selectedCategorySummary as row}
+            {@const catTitle = t.categories[row.id]?.title ?? row.id}
+            <div class="flex items-center justify-between text-slate-300">
+              <span>{catTitle} ({row.count})</span>
+              <span class="font-semibold text-white">
+                {formatBytes(row.bytes, lang)}
+              </span>
+            </div>
+          {/each}
+        </div>
+
+        <div
+          class="mt-4 flex items-start gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-200"
+        >
+          <ShieldCheck class="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+          <span>{t.confirmReassurance}</span>
+        </div>
+
+        <div class="mt-5 flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onclick={() => (showConfirmModal = false)}
+            class="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+          >
+            {t.confirmCancel}
+          </button>
+          <button
+            type="button"
+            onclick={confirmAndClean}
+            class="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+          >
+            {t.confirmProceed}
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
 </div>
