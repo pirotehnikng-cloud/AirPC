@@ -1,0 +1,12 @@
+name: Feature Request / Предложить идею
+description: Suggest a new safe cache location or feature for AirPC
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Describe your idea / Опишите идею
+      description: Which app cache, diagnostic view, or improvement would help?
+    validations:
+      required: true
