@@ -45,6 +45,19 @@ jobs:
           tagName: v__VERSION__
           releaseName: "AirPC v__VERSION__"
           releaseBody: "See README and SPEC.md for what's included in this release."
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+      - name: Upload Windows Portable (.exe and .zip)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = (Get-Content package.json | ConvertFrom-Json).version
+          $exeName = "AirPC-$ver-windows-x64-portable.exe"
+          $zipName = "AirPC-$ver-windows-x64-portable.zip"
+          Copy-Item "src-tauri/target/release/airpc.exe" $exeName -Force
+          Compress-Archive -Path $exeName -DestinationPath $zipName -Force
+          gh release upload "v$ver" $exeName $zipName --clobber
