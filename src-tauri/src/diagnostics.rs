@@ -1,0 +1,305 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::thread;
+use std::time::Duration;
+use sysinfo::{DiskKind, Disks, Networks, ProcessesToUpdate, System};
+
+/// Grouped application resource usage (combines helper/child processes).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUsage {
+    pub name: String,
+    pub raw_name: String,
+    pub process_count: usize,
+    pub memory_bytes: u64,
+    pub cpu_percent: f32,
+}
+
+/// Network interface traffic snapshot.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkSummary {
+    pub name: String,
+    pub rx_bytes_per_sec: u64,
+    pub tx_bytes_per_sec: u64,
+    pub total_rx_bytes: u64,
+    pub total_tx_bytes: u64,
+}
+
+/// Snapshot of what is currently using CPU, RAM, and network.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivitySnapshot {
+    pub top_memory: Vec<AppUsage>,
+    pub top_cpu: Vec<AppUsage>,
+    pub networks: Vec<NetworkSummary>,
+    pub total_memory_bytes: u64,
+    pub used_memory_bytes: u64,
+    pub global_cpu_percent: f32,
+}
+
+/// Disk info for PC Passport.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskInfo {
+    pub name: String,
+    pub mount_point: String,
+    pub file_system: String,
+    pub kind: String,
+    pub total_bytes: u64,
+    pub available_bytes: u64,
+    pub is_removable: bool,
+}
+
+/// Battery info when available (laptops).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatteryInfo {
+    pub charge_percent: Option<u32>,
+    pub status: String,
+    pub health_percent: Option<u32>,
+}
+
+/// Hardware and OS summary for PC Passport.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PcPassport {
+    pub host_name: String,
+    pub os_name: String,
+    pub os_version: String,
+    pub kernel_version: String,
+    pub uptime_seconds: u64,
+    pub cpu_brand: String,
+    pub physical_cores: usize,
+    pub logical_cores: usize,
+    pub total_memory_bytes: u64,
+    pub used_memory_bytes: u64,
+    pub disks: Vec<DiskInfo>,
+    pub battery: Option<BatteryInfo>,
+}
+
+fn friendly_process_name(raw: &str) -> (String, String) {
+    let clean = raw
+        .strip_suffix(".exe")
+        .or_else(|| raw.strip_suffix(".EXE"))
+        .unwrap_or(raw);
+    let lower = clean.to_ascii_lowercase();
+
+    let friendly = match lower.as_str() {
+        "svchost" | "runtimebroker" | "dllhost" | "conhost" | "csrss" | "services" | "lsass" => {
+            "Windows System Services"
+        }
+        "chrome" => "Google Chrome",
+        "msedge" | "msedgewebview2" => "Microsoft Edge / WebView2",
+        "browser" => "Yandex Browser",
+        "firefox" => "Mozilla Firefox",
+        "telegram" => "Telegram Desktop",
+        "discord" => "Discord",
+        "whatsapp" => "WhatsApp",
+        "code" => "Visual Studio Code",
+        "explorer" => "Windows Explorer",
+        "searchhost" | "searchindexer" => "Windows Search",
+        "dwm" => "Desktop Window Manager",
+        "steam" | "steamwebhelper" => "Steam",
+        "docker" | "com.docker.backend" | "vmmem" | "vmmemwsl" => "Docker / WSL2",
+        "node" => "Node.js",
+        "rust-analyzer" => "Rust Analyzer",
+        "cargo" | "rustc" => "Rust Compiler",
+        "airpc" => "AirPC",
+        _ => clean,
+    };
+
+    (friendly.to_string(), lower)
+}
+
+/// Measures grouped top-5 apps by RAM/CPU and network throughput over a short 250ms window.
+pub fn collect_activity() -> ActivitySnapshot {
+    let mut sys = System::new_all();
+    let mut networks = Networks::new_with_refreshed_list();
+
+    sys.refresh_cpu_usage();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+
+    thread::sleep(Duration::from_millis(250));
+
+    sys.refresh_cpu_usage();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    networks.refresh(true);
+
+    let cpu_count = sys.cpus().len().max(1) as f32;
+    let mut grouped: HashMap<String, AppUsage> = HashMap::new();
+
+    for proc_ in sys.processes().values() {
+        let raw_name = proc_.name().to_string_lossy().to_string();
+        if raw_name.is_empty() || raw_name.eq_ignore_ascii_case("System Idle Process") {
+            continue;
+        }
+        let (friendly, key) = friendly_process_name(&raw_name);
+        let mem = proc_.memory();
+        // Normalize process CPU% to 0..100% of total machine capacity
+        let cpu = (proc_.cpu_usage() / cpu_count).clamp(0.0, 100.0);
+
+        grouped
+            .entry(friendly.clone())
+            .and_modify(|entry| {
+                entry.process_count += 1;
+                entry.memory_bytes = entry.memory_bytes.saturating_add(mem);
+                entry.cpu_percent = (entry.cpu_percent + cpu).min(100.0);
+            })
+            .or_insert(AppUsage {
+                name: friendly,
+                raw_name: key,
+                process_count: 1,
+                memory_bytes: mem,
+                cpu_percent: cpu,
+            });
+    }
+
+    let all_apps: Vec<AppUsage> = grouped.into_values().collect();
+
+    let mut top_memory = all_apps.clone();
+    top_memory.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes));
+    top_memory.truncate(5);
+
+    let mut top_cpu = all_apps;
+    top_cpu.sort_by(|a, b| {
+        b.cpu_percent
+            .partial_cmp(&a.cpu_percent)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    top_cpu.truncate(5);
+
+    let mut net_list: Vec<NetworkSummary> = networks
+        .iter()
+        .filter_map(|(name, data)| {
+            let total_rx = data.total_received();
+            let total_tx = data.total_transmitted();
+            if total_rx == 0 && total_tx == 0 {
+                return None;
+            }
+            Some(NetworkSummary {
+                name: name.clone(),
+                rx_bytes_per_sec: data.received().saturating_mul(4),
+                tx_bytes_per_sec: data.transmitted().saturating_mul(4),
+                total_rx_bytes: total_rx,
+                total_tx_bytes: total_tx,
+            })
+        })
+        .collect();
+
+    net_list.sort_by(|a, b| {
+        (b.rx_bytes_per_sec + b.tx_bytes_per_sec)
+            .cmp(&(a.rx_bytes_per_sec + a.tx_bytes_per_sec))
+            .then_with(|| (b.total_rx_bytes + b.total_tx_bytes).cmp(&(a.total_rx_bytes + a.total_tx_bytes)))
+    });
+    net_list.truncate(5);
+
+    ActivitySnapshot {
+        top_memory,
+        top_cpu,
+        networks: net_list,
+        total_memory_bytes: sys.total_memory(),
+        used_memory_bytes: sys.used_memory(),
+        global_cpu_percent: sys.global_cpu_usage(),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn query_battery() -> Option<BatteryInfo> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let output = Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            "-NoProfile",
+            "-Command",
+            "Get-CimInstance Win32_Battery | Select-Object -First 1 EstimatedChargeRemaining,BatteryStatus | ConvertTo-Json -Compress",
+        ])
+        .output()
+        .ok()?;
+
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if text.is_empty() || text == "null" {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let charge = val
+        .get("EstimatedChargeRemaining")
+        .and_then(|v| v.as_u64())
+        .map(|v| v.min(100) as u32);
+    let status_code = val.get("BatteryStatus").and_then(|v| v.as_u64()).unwrap_or(0);
+    let status = match status_code {
+        2 => "AC / Charging",
+        1 => "Discharging",
+        3 => "Fully Charged",
+        _ => "Battery Present",
+    }
+    .to_string();
+
+    Some(BatteryInfo {
+        charge_percent: charge,
+        status,
+        health_percent: None,
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn query_battery() -> Option<BatteryInfo> {
+    None
+}
+
+/// Collects hardware, OS, disk, and battery summary.
+pub fn collect_passport() -> PcPassport {
+    let mut sys = System::new_all();
+    sys.refresh_memory();
+    sys.refresh_cpu_all();
+
+    let disks_raw = Disks::new_with_refreshed_list();
+    let disks: Vec<DiskInfo> = disks_raw
+        .iter()
+        .map(|d| {
+            let kind = match d.kind() {
+                DiskKind::SSD => "SSD",
+                DiskKind::HDD => "HDD",
+                DiskKind::Unknown(_) => "Drive",
+            }
+            .to_string();
+            DiskInfo {
+                name: d.name().to_string_lossy().to_string(),
+                mount_point: d.mount_point().to_string_lossy().to_string(),
+                file_system: d.file_system().to_string_lossy().to_string(),
+                kind,
+                total_bytes: d.total_space(),
+                available_bytes: d.available_space(),
+                is_removable: d.is_removable(),
+            }
+        })
+        .collect();
+
+    let cpu_brand = sys
+        .cpus()
+        .first()
+        .map(|c| c.brand().trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Unknown CPU".to_string());
+
+    PcPassport {
+        host_name: System::host_name().unwrap_or_else(|| "PC".to_string()),
+        os_name: System::name().unwrap_or_else(|| std::env::consts::OS.to_string()),
+        os_version: System::os_version().unwrap_or_default(),
+        kernel_version: System::kernel_version().unwrap_or_default(),
+        uptime_seconds: System::uptime(),
+        cpu_brand,
+        physical_cores: sys.physical_core_count().unwrap_or(0),
+        logical_cores: sys.cpus().len(),
+        total_memory_bytes: sys.total_memory(),
+        used_memory_bytes: sys.used_memory(),
+        disks,
+        battery: query_battery(),
+    }
+}

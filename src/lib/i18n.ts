@@ -56,6 +56,43 @@ export interface Translations {
   confirmReassurance: string;
   confirmCancel: string;
   confirmProceed: string;
+  tabs: {
+    cleaner: string;
+    activity: string;
+    startup: string;
+    passport: string;
+  };
+  activityTitle: string;
+  activitySubtitle: string;
+  activityRefresh: string;
+  activityRamLabel: string;
+  activityCpuLabel: string;
+  activityTopRam: string;
+  activityTopCpu: string;
+  activityNetworkTitle: string;
+  activityProcesses: (count: number) => string;
+  activityNoNetwork: string;
+  startupTitle: string;
+  startupSubtitle: string;
+  startupSafetyNote: string;
+  startupRefresh: string;
+  startupEnabled: string;
+  startupDisabled: string;
+  startupEnableBtn: string;
+  startupDisableBtn: string;
+  startupEmpty: string;
+  passportTitle: string;
+  passportSubtitle: string;
+  passportRefresh: string;
+  passportOsLabel: string;
+  passportUptimeLabel: string;
+  passportCpuLabel: string;
+  passportCoresLabel: (phys: number, log: number) => string;
+  passportRamLabel: string;
+  passportDisksTitle: string;
+  passportFreeOf: (free: string, total: string) => string;
+  passportBatteryTitle: string;
+  passportNoBattery: string;
   categories: Record<string, CategoryCopy>;
 }
 
@@ -67,7 +104,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC никогда не стирает файлы мимо Корзины. Если что-то понадобится вернуть — откройте обычную Корзину и нажмите «Восстановить».",
     aboutBtn: "О программе",
     aboutTitle: "О программе AirPC",
-    aboutSubtitle: "Версия 0.2.0 • Open-Source (MIT)",
+    aboutSubtitle: "Версия 0.3.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC — лёгкая утилита без рекламы и подписок, которая переводит состояние диска на понятный человеку язык и помогает освободить десятки гигабайт без риска сломать систему.",
     aboutGuaranteesTitle: "Почему это безопасно:",
@@ -124,6 +161,46 @@ export const translations: Record<Lang, Translations> = {
       "Не переживайте: файлы НЕ удаляются навсегда. Они попадут в обычную Корзину Windows/macOS, откуда их можно вернуть в любой момент.",
     confirmCancel: "Отмена",
     confirmProceed: "Да, переместить в Корзину",
+    tabs: {
+      cleaner: "Очиститель",
+      activity: "Кто тормозит?",
+      startup: "Автозагрузка",
+      passport: "Паспорт ПК",
+    },
+    activityTitle: "Кто сейчас тормозит и жрёт сеть?",
+    activitySubtitle:
+      "Топ-5 программ по памяти и процессору, сгруппированных на понятном языке (без сотен дублей svchost).",
+    activityRefresh: "Замерить заново",
+    activityRamLabel: "Занято оперативной памяти",
+    activityCpuLabel: "Общая нагрузка CPU",
+    activityTopRam: "Топ-5 по памяти (RAM)",
+    activityTopCpu: "Топ-5 по нагрузке (CPU)",
+    activityNetworkTitle: "Сетевая активность (интерфейсы)",
+    activityProcesses: (count) => `${count} проц.`,
+    activityNoNetwork: "Активного трафика не зафиксировано.",
+    startupTitle: "Ревизор автозагрузки",
+    startupSubtitle:
+      "Пользовательские программы, которые запускаются вместе с компьютером.",
+    startupSafetyNote:
+      "Отключение полностью обратимо в один клик — критичные системные службы сюда не попадают.",
+    startupRefresh: "Обновить список",
+    startupEnabled: "Включено",
+    startupDisabled: "Отключено",
+    startupEnableBtn: "Включить",
+    startupDisableBtn: "Отключить",
+    startupEmpty: "Пользовательских программ в автозагрузке не найдено.",
+    passportTitle: "Паспорт ПК",
+    passportSubtitle: "Вся ключевая информация о железе, дисках и системе на одном экране.",
+    passportRefresh: "Обновить",
+    passportOsLabel: "Система",
+    passportUptimeLabel: "Время работы без перезагрузки",
+    passportCpuLabel: "Процессор",
+    passportCoresLabel: (phys, log) => `${phys} физ. / ${log} лог. ядер`,
+    passportRamLabel: "Оперативная память",
+    passportDisksTitle: "Диски и разделы",
+    passportFreeOf: (free, total) => `Свободно ${free} из ${total}`,
+    passportBatteryTitle: "Батарея",
+    passportNoBattery: "Батарея не обнаружена (настольный ПК или нет данных).",
     categories: {
       messengers: {
         title: "Мессенджеры",
@@ -176,7 +253,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC never wipes files permanently. If you ever need something back, just open your OS Recycle Bin / Trash and restore it.",
     aboutBtn: "About",
     aboutTitle: "About AirPC",
-    aboutSubtitle: "Version 0.2.0 • Open-Source (MIT)",
+    aboutSubtitle: "Version 0.3.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC is a lightweight, ad-free utility that translates disk usage into plain language so you can free tens of gigabytes in seconds without risking important files.",
     aboutGuaranteesTitle: "Why it's safe:",
@@ -233,6 +310,45 @@ export const translations: Record<Lang, Translations> = {
       "Don't worry: files are NOT permanently deleted. They will be moved to your OS Recycle Bin / Trash where you can restore them anytime.",
     confirmCancel: "Cancel",
     confirmProceed: "Yes, move to Trash",
+    tabs: {
+      cleaner: "Cleaner",
+      activity: "What's Slow?",
+      startup: "Startup",
+      passport: "PC Passport",
+    },
+    activityTitle: "Who is slowing down PC & network?",
+    activitySubtitle:
+      "Top 5 apps by RAM & CPU, grouped in plain language without hundreds of duplicate system processes.",
+    activityRefresh: "Measure again",
+    activityRamLabel: "RAM in use",
+    activityCpuLabel: "Total CPU load",
+    activityTopRam: "Top 5 by Memory (RAM)",
+    activityTopCpu: "Top 5 by CPU",
+    activityNetworkTitle: "Network Activity (Interfaces)",
+    activityProcesses: (count) => `${count} proc.`,
+    activityNoNetwork: "No active network traffic detected.",
+    startupTitle: "Startup Auditor",
+    startupSubtitle: "User programs that launch automatically when you log in.",
+    startupSafetyNote:
+      "Disabling is 100% reversible in one click — critical OS services are never touched.",
+    startupRefresh: "Refresh list",
+    startupEnabled: "Enabled",
+    startupDisabled: "Paused",
+    startupEnableBtn: "Enable",
+    startupDisableBtn: "Disable",
+    startupEmpty: "No user startup entries found.",
+    passportTitle: "PC Passport",
+    passportSubtitle: "Hardware, drives, and OS summary on a single screen.",
+    passportRefresh: "Refresh",
+    passportOsLabel: "Operating System",
+    passportUptimeLabel: "Uptime",
+    passportCpuLabel: "Processor",
+    passportCoresLabel: (phys, log) => `${phys} physical / ${log} logical cores`,
+    passportRamLabel: "Memory (RAM)",
+    passportDisksTitle: "Drives & Storage",
+    passportFreeOf: (free, total) => `${free} free of ${total}`,
+    passportBatteryTitle: "Battery",
+    passportNoBattery: "No battery detected (desktop PC or unavailable).",
     categories: {
       messengers: {
         title: "Messengers",

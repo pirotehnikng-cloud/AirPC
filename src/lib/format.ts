@@ -58,3 +58,13 @@ export function formatRelativeAge(ms: number | null | undefined, lang: Lang): st
   const years = Math.floor(months / 12);
   return lang === "ru" ? `${years} г. назад` : `${years}y ago`;
 }
+
+export function formatUptime(seconds: number, lang: Lang): string {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  if (lang === "ru") {
+    return days > 0 ? `${days} д ${hours} ч ${mins} мин` : `${hours} ч ${mins} мин`;
+  }
+  return days > 0 ? `${days}d ${hours}h ${mins}m` : `${hours}h ${mins}m`;
+}
