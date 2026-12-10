@@ -38,7 +38,7 @@ async fn get_startup_entries() -> Result<Vec<StartupEntry>, String> {
 async fn set_startup_enabled(id: String, enable: bool) -> Result<Vec<StartupEntry>, String> {
     tauri::async_runtime::spawn_blocking(move || toggle_startup_entry(id, enable))
         .await
-        .map_err(|e| format!("Startup toggle failed: {e}"))
+        .map_err(|e| format!("Startup toggle failed: {e}"))?
 }
 
 #[tauri::command]
