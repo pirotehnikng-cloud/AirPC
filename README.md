@@ -3,6 +3,14 @@
   <h1>AirPC</h1>
   <p><strong>Human-friendly PC X-ray &amp; safe cache cleaner built with Rust + Tauri v2 + Svelte</strong></p>
   <p>
+    <a href="https://github.com/pirotehnikng-cloud/AirPC/releases">
+      <img src="https://img.shields.io/github/downloads/pirotehnikng-cloud/AirPC/total?style=flat-square&color=10b981&label=Downloads" alt="Total Downloads" />
+    </a>
+    <a href="https://github.com/pirotehnikng-cloud/AirPC/releases/latest">
+      <img src="https://img.shields.io/github/v/release/pirotehnikng-cloud/AirPC?style=flat-square&color=0ea5e9&label=Release" alt="Latest Release" />
+    </a>
+  </p>
+  <p>
     English | <a href="./README.ru.md">Русский</a> · <a href="https://github.com/pirotehnikng-cloud/AirPC/releases">Download</a> · <a href="./SPEC.md">Specification</a>
   </p>
 </div>

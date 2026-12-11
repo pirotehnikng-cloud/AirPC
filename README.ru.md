@@ -3,6 +3,14 @@
   <h1>AirPC</h1>
   <p><strong>«Рентген компа» и безопасный очиститель кэша на Rust + Tauri v2 + Svelte</strong></p>
   <p>
+    <a href="https://github.com/pirotehnikng-cloud/AirPC/releases">
+      <img src="https://img.shields.io/github/downloads/pirotehnikng-cloud/AirPC/total?style=flat-square&color=10b981&label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D0%B9" alt="Всего скачиваний" />
+    </a>
+    <a href="https://github.com/pirotehnikng-cloud/AirPC/releases/latest">
+      <img src="https://img.shields.io/github/v/release/pirotehnikng-cloud/AirPC?style=flat-square&color=0ea5e9&label=%D0%A0%D0%B5%D0%BB%D0%B8%D0%B7" alt="Последний релиз" />
+    </a>
+  </p>
+  <p>
     <a href="./README.md">English</a> | Русский · <a href="https://github.com/pirotehnikng-cloud/AirPC/releases">Скачать</a> · <a href="./SPEC.md">Спецификация</a>
   </p>
 </div>
