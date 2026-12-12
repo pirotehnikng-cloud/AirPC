@@ -582,7 +582,35 @@ foreach ($i in $items) {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub fn get_trash_info() -> TrashInfo {
+    let Some(home) = dirs::home_dir() else {
+        return TrashInfo {
+            size_bytes: 0,
+            item_count: 0,
+            supported: false,
+        };
+    };
+    let trash_dir = home.join(".Trash");
+    if !trash_dir.exists() {
+        return TrashInfo {
+            size_bytes: 0,
+            item_count: 0,
+            supported: true,
+        };
+    }
+    let item_count = fs::read_dir(&trash_dir)
+        .map(|rd| rd.flatten().count() as u64)
+        .unwrap_or(0);
+    let (size_bytes, _, _) = measure_path(&trash_dir);
+    TrashInfo {
+        size_bytes,
+        item_count,
+        supported: true,
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn get_trash_info() -> TrashInfo {
     TrashInfo {
         size_bytes: 0,
@@ -615,7 +643,21 @@ pub fn empty_trash() -> Result<(), String> {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
 pub fn empty_trash() -> Result<(), String> {
-    Err("Emptying Trash directly is currently supported on Windows only".to_string())
+    use std::process::Command;
+    let status = Command::new("osascript")
+        .args(["-e", "tell application \"Finder\" to empty the trash"])
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Failed to empty Trash".to_string())
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn empty_trash() -> Result<(), String> {
+    Err("Emptying Trash directly is currently supported on Windows and macOS".to_string())
 }

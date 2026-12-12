@@ -78,10 +78,31 @@ export interface Translations {
   tabs: {
     cleaner: string;
     analyzer: string;
+    duplicates: string;
     activity: string;
     startup: string;
     passport: string;
   };
+  excludeBtn: string;
+  exclusionsTitle: (count: number) => string;
+  exclusionsEmpty: string;
+  restoreExclusionBtn: string;
+  clearExclusionsBtn: string;
+  historyToggle: string;
+  historyDeletedCount: (count: number) => string;
+  duplicatesTitle: string;
+  duplicatesSubtitle: string;
+  duplicatesScanBtn: string;
+  duplicatesScanningBtn: string;
+  duplicatesEmpty: string;
+  duplicatesNoneFound: string;
+  duplicatesSummary: (groups: number, wasted: string, duration: string) => string;
+  duplicatesKeepBadge: string;
+  duplicatesMoveSelected: (count: number, size: string) => string;
+  killAppBtn: string;
+  killAppConfirmTitle: (name: string) => string;
+  killAppConfirmText: (name: string, count: number) => string;
+  killAppProceed: string;
   analyzerTitle: string;
   analyzerSubtitle: string;
   analyzerScanBtn: string;
@@ -133,7 +154,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC никогда не стирает файлы мимо Корзины. Если что-то понадобится вернуть — откройте обычную Корзину и нажмите «Восстановить».",
     aboutBtn: "О программе",
     aboutTitle: "О программе AirPC",
-    aboutSubtitle: "Версия 0.4.0 • Open-Source (MIT)",
+    aboutSubtitle: "Версия 0.5.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC — лёгкая утилита без рекламы и подписок, которая переводит состояние диска на понятный человеку язык и помогает освободить десятки гигабайт без риска сломать систему.",
     aboutGuaranteesTitle: "Почему это безопасно:",
@@ -214,10 +235,34 @@ export const translations: Record<Lang, Translations> = {
     tabs: {
       cleaner: "Очиститель",
       analyzer: "Анализ диска",
+      duplicates: "Дубликаты",
       activity: "Кто тормозит?",
       startup: "Автозагрузка",
       passport: "Паспорт ПК",
     },
+    excludeBtn: "Не показывать (исключить)",
+    exclusionsTitle: (count) => `Исключения (${count})`,
+    exclusionsEmpty: "Список исключений пуст.",
+    restoreExclusionBtn: "Вернуть",
+    clearExclusionsBtn: "Очистить все",
+    historyToggle: "История",
+    historyDeletedCount: (count) => `${count} поз.`,
+    duplicatesTitle: "Поиск дубликатов файлов",
+    duplicatesSubtitle:
+      "Сравнивает файлы по точному содержимому (SHA-256). Самая старая копия по умолчанию остаётся нетронутой.",
+    duplicatesScanBtn: "Найти дубликаты",
+    duplicatesScanningBtn: "Ищу...",
+    duplicatesEmpty: "Выберите папку выше (например, Загрузки или Документы), чтобы найти одинаковые файлы.",
+    duplicatesNoneFound: "Дубликаты не найдены — всё чисто!",
+    duplicatesSummary: (groups, wasted, duration) =>
+      `Групп дубликатов: ${groups} • Лишнего места: ${wasted} • ${duration}`,
+    duplicatesKeepBadge: "оставим",
+    duplicatesMoveSelected: (count, size) => `В корзину (${count} шт. / ${size})`,
+    killAppBtn: "Закрыть",
+    killAppConfirmTitle: (name) => `Завершить «${name}»?`,
+    killAppConfirmText: (name, count) =>
+      `Будут закрыты все процессы «${name}» (${count} шт.). Несохранённые данные в этом приложении могут быть потеряны.`,
+    killAppProceed: "Да, закрыть",
     analyzerTitle: "Куда пропало место?",
     analyzerSubtitle:
       "Выберите диск или папку — AirPC покажет топ-20 самых тяжёлых папок и файлов с визуальной шкалой.",
@@ -314,7 +359,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC never wipes files permanently. If you ever need something back, just open your OS Recycle Bin / Trash and restore it.",
     aboutBtn: "About",
     aboutTitle: "About AirPC",
-    aboutSubtitle: "Version 0.4.0 • Open-Source (MIT)",
+    aboutSubtitle: "Version 0.5.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC is a lightweight, ad-free utility that translates disk usage into plain language so you can free tens of gigabytes in seconds without risking important files.",
     aboutGuaranteesTitle: "Why it's safe:",
@@ -395,10 +440,34 @@ export const translations: Record<Lang, Translations> = {
     tabs: {
       cleaner: "Cleaner",
       analyzer: "Disk Analyzer",
+      duplicates: "Duplicates",
       activity: "What's Slow?",
       startup: "Startup",
       passport: "PC Passport",
     },
+    excludeBtn: "Ignore (exclude from scans)",
+    exclusionsTitle: (count) => `Exclusions (${count})`,
+    exclusionsEmpty: "No excluded paths yet.",
+    restoreExclusionBtn: "Restore",
+    clearExclusionsBtn: "Clear all",
+    historyToggle: "History",
+    historyDeletedCount: (count) => `${count} items`,
+    duplicatesTitle: "Duplicate File Finder",
+    duplicatesSubtitle:
+      "Compares files by exact content (SHA-256). The oldest copy stays unchecked by default.",
+    duplicatesScanBtn: "Find Duplicates",
+    duplicatesScanningBtn: "Scanning...",
+    duplicatesEmpty: "Pick a folder above (e.g. Downloads or Home) to find byte-identical files.",
+    duplicatesNoneFound: "No duplicate files found!",
+    duplicatesSummary: (groups, wasted, duration) =>
+      `${groups} duplicate group(s) • Wasted: ${wasted} • ${duration}`,
+    duplicatesKeepBadge: "keep",
+    duplicatesMoveSelected: (count, size) => `Move to Trash (${count} / ${size})`,
+    killAppBtn: "End app",
+    killAppConfirmTitle: (name) => `Close "${name}"?`,
+    killAppConfirmText: (name, count) =>
+      `This will terminate all ${count} process(es) of "${name}". Unsaved work in that app may be lost.`,
+    killAppProceed: "Yes, close it",
     analyzerTitle: "Where did the disk space go?",
     analyzerSubtitle:
       "Pick any drive or folder to see the Top 20 heaviest folders and files with visual bars.",

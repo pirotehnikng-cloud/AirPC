@@ -14,12 +14,15 @@
     Copy,
     Cpu,
     Download,
+    EyeOff,
+    Files,
     Folder,
     FolderArchive,
     FolderOpen,
     Globe,
     HardDrive,
     HelpCircle,
+    History,
     Info,
     Laptop,
     MessageSquare,
@@ -30,6 +33,7 @@
     Search,
     ShieldCheck,
     Sparkles,
+    SquareX,
     Trash2,
     Wrench,
     X,
@@ -50,6 +54,7 @@
     CleanResult,
     CleanableItem,
     DirectoryAnalysis,
+    DuplicateScanResult,
     Lang,
     PcPassport,
     QuickPath,
@@ -57,11 +62,34 @@
     StartupEntry,
     TrashInfo,
     UpdateInfo,
+    AppUsage,
   } from "./lib/types";
 
-  const APP_VERSION = "0.4.0";
+  const APP_VERSION = "0.5.0";
   const HISTORY_KEY = "airpc_clean_history";
+  const EXCLUSIONS_KEY = "airpc_excluded_paths";
   const AGE_OPTIONS = [7, 30, 90, 365];
+  const PROTECTED_APPS = new Set([
+    "svchost",
+    "runtimebroker",
+    "dllhost",
+    "conhost",
+    "csrss",
+    "services",
+    "lsass",
+    "winlogon",
+    "dwm",
+    "explorer",
+    "searchhost",
+    "searchindexer",
+    "system",
+    "smss",
+    "wininit",
+    "airpc",
+    "kernel_task",
+    "launchd",
+    "systemd",
+  ]);
 
   let lang = $state<Lang>(detectInitialLang());
   let activeTab = $state<ActiveTab>("cleaner");
@@ -88,7 +116,22 @@
   let cleanHistory = $state<CleanHistory>({
     totalFreedBytes: 0,
     totalCleanRuns: 0,
+    entries: [],
   });
+  let showHistory = $state(false);
+
+  // Exclusions (whitelist)
+  let excludedPaths = $state<string[]>([]);
+  let showExclusionsModal = $state(false);
+
+  // Duplicates state
+  let dupInput = $state("");
+  let isScanningDups = $state(false);
+  let dupResult = $state<DuplicateScanResult | null>(null);
+  let selectedDupPaths = $state<Set<string>>(new Set());
+
+  // Kill app confirmation
+  let killTarget = $state<AppUsage | null>(null);
 
   // Update checker
   let updateInfo = $state<UpdateInfo | null>(null);
@@ -132,7 +175,13 @@
         cleanHistory = {
           totalFreedBytes: Number(parsed.totalFreedBytes ?? 0),
           totalCleanRuns: Number(parsed.totalCleanRuns ?? 0),
+          entries: Array.isArray(parsed.entries) ? parsed.entries : [],
         };
+      }
+      const savedExcl = localStorage.getItem(EXCLUSIONS_KEY);
+      if (savedExcl) {
+        const arr = JSON.parse(savedExcl);
+        if (Array.isArray(arr)) excludedPaths = arr.map(String);
       }
     } catch {
       // Ignore invalid localStorage
@@ -141,11 +190,41 @@
     checkForUpdates(true);
   });
 
-  function saveHistory(freedBytes: number) {
-    if (freedBytes <= 0) return;
+  function saveExclusions(next: string[]) {
+    excludedPaths = next;
+    try {
+      localStorage.setItem(EXCLUSIONS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function excludePath(path: string, itemId: string, event: MouseEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!excludedPaths.includes(path)) {
+      saveExclusions([...excludedPaths, path]);
+    }
+    const nextSel = new Set(selectedIds);
+    nextSel.delete(itemId);
+    selectedIds = nextSel;
+  }
+
+  function restoreExclusion(path: string) {
+    saveExclusions(excludedPaths.filter((p) => p !== path));
+  }
+
+  function clearExclusions() {
+    saveExclusions([]);
+  }
+
+  function saveHistory(freedBytes: number, deletedCount: number) {
+    if (freedBytes <= 0 && deletedCount <= 0) return;
+    const entry = { timestampMs: Date.now(), freedBytes, deletedCount };
     cleanHistory = {
       totalFreedBytes: cleanHistory.totalFreedBytes + freedBytes,
       totalCleanRuns: cleanHistory.totalCleanRuns + 1,
+      entries: [entry, ...cleanHistory.entries].slice(0, 20),
     };
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(cleanHistory));
@@ -270,12 +349,12 @@
 
   function getFilteredSortedItems(catId: string, items: CleanableItem[]): CleanableItem[] {
     const q = (searchQueries[catId] ?? "").trim().toLowerCase();
-    const filtered = q
-      ? items.filter(
-          (i) =>
-            i.name.toLowerCase().includes(q) || i.path.toLowerCase().includes(q)
-        )
-      : [...items];
+    const excl = new Set(excludedPaths);
+    const filtered = items.filter((i) => {
+      if (excl.has(i.path)) return false;
+      if (!q) return true;
+      return i.name.toLowerCase().includes(q) || i.path.toLowerCase().includes(q);
+    });
     const mode = sortModes[catId] ?? "size";
     filtered.sort((a, b) => {
       if (mode === "date") {
@@ -294,7 +373,7 @@
   function switchTab(tab: ActiveTab) {
     activeTab = tab;
     errorMessage = null;
-    if (tab === "analyzer" && quickPaths.length === 0) {
+    if ((tab === "analyzer" || tab === "duplicates") && quickPaths.length === 0) {
       loadQuickPaths();
     } else if (tab === "activity" && !activity && !isLoadingActivity) {
       loadActivity();
@@ -302,6 +381,104 @@
       loadStartup();
     } else if (tab === "passport" && !passport && !isLoadingPassport) {
       loadPassport();
+    }
+  }
+
+  async function scanDuplicates(targetPath: string) {
+    const clean = targetPath.trim();
+    if (!clean) return;
+    dupInput = clean;
+    isScanningDups = true;
+    errorMessage = null;
+    try {
+      let res: DuplicateScanResult;
+      if (isTauriRuntime()) {
+        res = await invoke<DuplicateScanResult>("scan_duplicates", { path: clean });
+      } else {
+        await new Promise((r) => setTimeout(r, 300));
+        res = {
+          scannedPath: clean,
+          totalWastedBytes: 420_000_000,
+          groupCount: 1,
+          durationMs: 510,
+          groups: [
+            {
+              hash: "abc123",
+              sizeBytes: 420_000_000,
+              wastedBytes: 420_000_000,
+              files: [
+                { name: "video.mp4", path: `${clean}\\video.mp4`, modifiedAtMs: Date.now() - 20 * 86_400_000 },
+                { name: "video (1).mp4", path: `${clean}\\video (1).mp4`, modifiedAtMs: Date.now() - 5 * 86_400_000 },
+              ],
+            },
+          ],
+        };
+      }
+      dupResult = res;
+      const pre = new Set<string>();
+      for (const g of res.groups) {
+        // Keep the oldest (index 0) unchecked, check extra copies
+        g.files.slice(1).forEach((f) => pre.add(f.path));
+      }
+      selectedDupPaths = pre;
+    } catch (err) {
+      errorMessage = String(err);
+    } finally {
+      isScanningDups = false;
+    }
+  }
+
+  const selectedDupBytes = $derived.by(() => {
+    if (!dupResult) return 0;
+    let sum = 0;
+    for (const g of dupResult.groups) {
+      for (const f of g.files) {
+        if (selectedDupPaths.has(f.path)) sum += g.sizeBytes;
+      }
+    }
+    return sum;
+  });
+
+  function toggleDupPath(path: string) {
+    const next = new Set(selectedDupPaths);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    selectedDupPaths = next;
+  }
+
+  async function cleanSelectedDuplicates() {
+    if (selectedDupPaths.size === 0) return;
+    isCleaning = true;
+    errorMessage = null;
+    try {
+      const paths = [...selectedDupPaths];
+      if (isTauriRuntime()) {
+        const res = await invoke<CleanResult>("clean_selected", { paths });
+        saveHistory(res.freedBytes, res.deletedCount);
+        await loadTrashInfo();
+      } else {
+        saveHistory(selectedDupBytes, paths.length);
+      }
+      if (dupInput) await scanDuplicates(dupInput);
+    } catch (err) {
+      errorMessage = String(err);
+    } finally {
+      isCleaning = false;
+    }
+  }
+
+  async function confirmKillApp() {
+    if (!killTarget) return;
+    const target = killTarget;
+    killTarget = null;
+    errorMessage = null;
+    try {
+      if (isTauriRuntime()) {
+        await invoke("kill_app", { rawName: target.rawName });
+        await loadActivity();
+      }
+    } catch (err) {
+      errorMessage = String(err);
     }
   }
 
@@ -490,10 +667,13 @@
       }
 
       scanResult = result;
+      const excl = new Set(excludedPaths);
       const nextSelected = new Set<string>();
       for (const cat of result.categories) {
         for (const item of cat.items) {
-          nextSelected.add(item.id);
+          if (!excl.has(item.path)) {
+            nextSelected.add(item.id);
+          }
         }
       }
       selectedIds = nextSelected;
@@ -530,7 +710,7 @@
         };
       }
       cleanResult = result;
-      saveHistory(result.freedBytes);
+      saveHistory(result.freedBytes, result.deletedCount);
       await refreshAfterClean();
       await loadTrashInfo();
     } catch (err) {
@@ -837,6 +1017,7 @@
       {#each [
         { id: "cleaner", icon: Trash2, label: t.tabs.cleaner },
         { id: "analyzer", icon: PieChart, label: t.tabs.analyzer },
+        { id: "duplicates", icon: Files, label: t.tabs.duplicates },
         { id: "activity", icon: Activity, label: t.tabs.activity },
         { id: "startup", icon: Power, label: t.tabs.startup },
         { id: "passport", icon: Laptop, label: t.tabs.passport },
@@ -873,16 +1054,40 @@
     <!-- TAB 1: CLEANER -->
     {#if activeTab === "cleaner"}
       {#if cleanHistory.totalFreedBytes > 0}
-        <div class="flex items-center justify-between rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200">
-          <div class="flex items-center gap-2">
-            <Sparkles class="h-3.5 w-3.5 text-emerald-400" />
-            <span class="font-semibold">
-              {t.lifetimeFreedLabel(
-                formatBytes(cleanHistory.totalFreedBytes, lang),
-                cleanHistory.totalCleanRuns
-              )}
-            </span>
+        <div class="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <Sparkles class="h-3.5 w-3.5 text-emerald-400" />
+              <span class="font-semibold">
+                {t.lifetimeFreedLabel(
+                  formatBytes(cleanHistory.totalFreedBytes, lang),
+                  cleanHistory.totalCleanRuns
+                )}
+              </span>
+            </div>
+            {#if cleanHistory.entries.length > 0}
+              <button
+                type="button"
+                onclick={() => (showHistory = !showHistory)}
+                class="inline-flex cursor-pointer items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20"
+              >
+                <History class="h-3 w-3" />
+                <span>{t.historyToggle}</span>
+              </button>
+            {/if}
           </div>
+          {#if showHistory && cleanHistory.entries.length > 0}
+            <div class="mt-2 space-y-1 border-t border-emerald-500/20 pt-2 text-[11px] text-emerald-100/80">
+              {#each cleanHistory.entries as h}
+                <div class="flex items-center justify-between">
+                  <span>{formatDateTime(h.timestampMs, lang)}</span>
+                  <span class="font-semibold">
+                    {formatBytes(h.freedBytes, lang)} • {t.historyDeletedCount(h.deletedCount)}
+                  </span>
+                </div>
+              {/each}
+            </div>
+          {/if}
         </div>
       {/if}
 
@@ -991,8 +1196,18 @@
             </div>
           </div>
 
-          <!-- Installer Age Selector -->
-          <div class="flex items-center gap-2 text-xs">
+          <!-- Exclusions & Installer Age Selector -->
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            {#if excludedPaths.length > 0}
+              <button
+                type="button"
+                onclick={() => (showExclusionsModal = true)}
+                class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:border-sky-500/40"
+              >
+                <EyeOff class="h-3.5 w-3.5 text-sky-400" />
+                <span>{t.exclusionsTitle(excludedPaths.length)}</span>
+              </button>
+            {/if}
             <span class="text-slate-400">{t.installerAgeLabel}:</span>
             <div class="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
               {#each AGE_OPTIONS as days}
@@ -1182,7 +1397,15 @@
                         </div>
                       </div>
 
-                      <div class="flex shrink-0 items-center gap-3">
+                      <div class="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          title={t.excludeBtn}
+                          onclick={(e) => excludePath(item.path, item.id, e)}
+                          class="cursor-pointer rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 transition hover:border-amber-500/40 hover:text-amber-300"
+                        >
+                          <EyeOff class="h-3.5 w-3.5" />
+                        </button>
                         <button
                           type="button"
                           title={t.revealBtn}
@@ -1191,7 +1414,7 @@
                         >
                           <FolderOpen class="h-3.5 w-3.5" />
                         </button>
-                        <div class="text-right">
+                        <div class="min-w-[68px] text-right">
                           <p class="text-sm font-semibold text-slate-200">{formatBytes(item.sizeBytes, lang)}</p>
                           <p class="text-[11px] text-slate-500">{t.filesCount(item.fileCount)}</p>
                         </div>
@@ -1338,6 +1561,118 @@
         </section>
       {/if}
 
+    <!-- TAB: DUPLICATES -->
+    {:else if activeTab === "duplicates"}
+      <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
+        <div>
+          <h2 class="text-lg font-bold text-white">{t.duplicatesTitle}</h2>
+          <p class="mt-0.5 text-xs text-slate-400">{t.duplicatesSubtitle}</p>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          {#each quickPaths as qp}
+            <button
+              type="button"
+              onclick={() => scanDuplicates(qp.path)}
+              class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500/40 hover:text-sky-300"
+            >
+              <Folder class="h-3.5 w-3.5" />
+              <span>{qp.label}</span>
+            </button>
+          {/each}
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <input
+            type="text"
+            bind:value={dupInput}
+            placeholder={t.analyzerPathPlaceholder}
+            onkeydown={(e) => {
+              if (e.key === "Enter") scanDuplicates(dupInput);
+            }}
+            class="min-w-[240px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            onclick={() => scanDuplicates(dupInput)}
+            disabled={isScanningDups || !dupInput.trim()}
+            class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+          >
+            <RefreshCw class="h-3.5 w-3.5 {isScanningDups ? 'animate-spin' : ''}" />
+            <span>{isScanningDups ? t.duplicatesScanningBtn : t.duplicatesScanBtn}</span>
+          </button>
+          {#if dupResult && selectedDupPaths.size > 0}
+            <button
+              type="button"
+              onclick={cleanSelectedDuplicates}
+              disabled={isCleaning}
+              class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+              <span>{t.duplicatesMoveSelected(selectedDupPaths.size, formatBytes(selectedDupBytes, lang))}</span>
+            </button>
+          {/if}
+        </div>
+      </section>
+
+      {#if !dupResult && !isScanningDups}
+        <section class="rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 p-10 text-center text-sm text-slate-400">
+          {t.duplicatesEmpty}
+        </section>
+      {:else if dupResult && dupResult.groups.length === 0}
+        <section class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-8 text-center text-sm font-medium text-emerald-200">
+          {t.duplicatesNoneFound}
+        </section>
+      {:else if dupResult}
+        <div class="rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-xs font-medium text-slate-300">
+          {t.duplicatesSummary(dupResult.groupCount, formatBytes(dupResult.totalWastedBytes, lang), formatDuration(dupResult.durationMs, lang))}
+        </div>
+
+        <section class="space-y-3">
+          {#each dupResult.groups as group (group.hash)}
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70">
+              <div class="flex items-center justify-between border-b border-slate-800/80 px-4 py-2.5 text-xs">
+                <span class="font-mono text-slate-400">SHA-256: {group.hash.slice(0, 12)}…</span>
+                <span class="font-semibold text-amber-300">{formatBytes(group.sizeBytes, lang)} × {group.files.length}</span>
+              </div>
+              <div class="divide-y divide-slate-800/60">
+                {#each group.files as file, idx (file.path)}
+                  <label class="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 hover:bg-slate-950/60">
+                    <div class="flex min-w-0 items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedDupPaths.has(file.path)}
+                        onchange={() => toggleDupPath(file.path)}
+                        class="h-4 w-4 shrink-0 rounded border-slate-600 bg-slate-800 text-sky-500"
+                      />
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                          <span class="truncate text-sm font-medium text-slate-200">{file.name}</span>
+                          {#if idx === 0}
+                            <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                              {t.duplicatesKeepBadge}
+                            </span>
+                          {/if}
+                        </div>
+                        <p class="truncate text-xs text-slate-500">{file.path}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      title={t.revealBtn}
+                      onclick={(e) => revealInFolder(file.path, e)}
+                      class="shrink-0 cursor-pointer rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:border-sky-500/40 hover:text-sky-300"
+                    >
+                      <FolderOpen class="h-3.5 w-3.5" />
+                    </button>
+                  </label>
+                {/each}
+              </div>
+            </div>
+          {/each}
+        </section>
+      {/if}
+
     <!-- TAB 3: WHAT'S SLOW? (ACTIVITY) -->
     {:else if activeTab === "activity"}
       <section class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:flex-row sm:items-center">
@@ -1378,12 +1713,24 @@
             </h3>
             <div class="space-y-2.5">
               {#each activity.topMemory as app}
-                <div class="flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-950/50 px-3.5 py-2.5">
-                  <div>
-                    <p class="text-sm font-medium text-white">{app.name}</p>
+                <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-950/50 px-3.5 py-2.5">
+                  <div class="min-w-0">
+                    <p class="truncate text-sm font-medium text-white">{app.name}</p>
                     <p class="text-[11px] text-slate-500">{t.activityProcesses(app.processCount)}</p>
                   </div>
-                  <p class="text-sm font-bold text-sky-300">{formatBytes(app.memoryBytes, lang)}</p>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <p class="text-sm font-bold text-sky-300">{formatBytes(app.memoryBytes, lang)}</p>
+                    {#if !PROTECTED_APPS.has(app.rawName)}
+                      <button
+                        type="button"
+                        title={t.killAppBtn}
+                        onclick={() => (killTarget = app)}
+                        class="cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 hover:bg-rose-500/20"
+                      >
+                        <SquareX class="h-3.5 w-3.5" />
+                      </button>
+                    {/if}
+                  </div>
                 </div>
               {/each}
             </div>
@@ -1396,12 +1743,24 @@
             </h3>
             <div class="space-y-2.5">
               {#each activity.topCpu as app}
-                <div class="flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-950/50 px-3.5 py-2.5">
-                  <div>
-                    <p class="text-sm font-medium text-white">{app.name}</p>
+                <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-950/50 px-3.5 py-2.5">
+                  <div class="min-w-0">
+                    <p class="truncate text-sm font-medium text-white">{app.name}</p>
                     <p class="text-[11px] text-slate-500">{t.activityProcesses(app.processCount)}</p>
                   </div>
-                  <p class="text-sm font-bold text-emerald-300">{app.cpuPercent.toFixed(1)}%</p>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <p class="text-sm font-bold text-emerald-300">{app.cpuPercent.toFixed(1)}%</p>
+                    {#if !PROTECTED_APPS.has(app.rawName)}
+                      <button
+                        type="button"
+                        title={t.killAppBtn}
+                        onclick={() => (killTarget = app)}
+                        class="cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 hover:bg-rose-500/20"
+                      >
+                        <SquareX class="h-3.5 w-3.5" />
+                      </button>
+                    {/if}
+                  </div>
                 </div>
               {/each}
             </div>
@@ -1744,6 +2103,99 @@
             class="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
           >
             {t.confirmProceed}
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  <!-- Exclusions Modal -->
+  {#if showExclusionsModal}
+    <div
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div class="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-white">{t.exclusionsTitle(excludedPaths.length)}</h2>
+          <button
+            type="button"
+            onclick={() => (showExclusionsModal = false)}
+            class="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label={t.closeBtn}
+          >
+            <X class="h-5 w-5" />
+          </button>
+        </div>
+        {#if excludedPaths.length === 0}
+          <p class="mt-4 text-sm text-slate-400">{t.exclusionsEmpty}</p>
+        {:else}
+          <div class="mt-4 max-h-64 space-y-2 overflow-y-auto">
+            {#each excludedPaths as p (p)}
+              <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs">
+                <span class="truncate font-mono text-slate-300">{p}</span>
+                <button
+                  type="button"
+                  onclick={() => restoreExclusion(p)}
+                  class="shrink-0 cursor-pointer rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+                >
+                  {t.restoreExclusionBtn}
+                </button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+        <div class="mt-5 flex items-center justify-between">
+          {#if excludedPaths.length > 0}
+            <button
+              type="button"
+              onclick={clearExclusions}
+              class="cursor-pointer rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20"
+            >
+              {t.clearExclusionsBtn}
+            </button>
+          {:else}
+            <span></span>
+          {/if}
+          <button
+            type="button"
+            onclick={() => (showExclusionsModal = false)}
+            class="cursor-pointer rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-700"
+          >
+            {t.closeBtn}
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  <!-- Kill App Confirmation Modal -->
+  {#if killTarget}
+    <div
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+        <h2 class="text-base font-bold text-white">{t.killAppConfirmTitle(killTarget.name)}</h2>
+        <p class="mt-2 text-sm text-slate-300">
+          {t.killAppConfirmText(killTarget.name, killTarget.processCount)}
+        </p>
+        <div class="mt-5 flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onclick={() => (killTarget = null)}
+            class="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+          >
+            {t.confirmCancel}
+          </button>
+          <button
+            type="button"
+            onclick={confirmKillApp}
+            class="cursor-pointer rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-400"
+          >
+            {t.killAppProceed}
           </button>
         </div>
       </div>

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./assets/logo.jpg" alt="AirPC Logo" width="110" style="border-radius: 20px;" />
+  <img src="./assets/social-preview.jpg" alt="AirPC Banner" width="760" style="border-radius: 14px;" />
   <h1>AirPC</h1>
   <p><strong>Human-friendly PC X-ray &amp; safe cache cleaner built with Rust + Tauri v2 + Svelte</strong></p>
   <p>
@@ -23,13 +23,13 @@ Most PC cleaners are either bloated, full of ads/subscriptions, or dangerously v
 
 ### Safety First
 - **OS Trash only:** AirPC moves files to the **Recycle Bin / Trash** (`trash` crate), never permanently wiping them behind your back.
-- **Reveal in folder, dates & confirmation:** Inspect any item in Explorer/Finder, check its modification date, search/sort inside categories, and confirm before moving anything to Trash.
-- **Zero-risk defaults:** Passwords, browser history, open tabs, and messenger logins/chats are never touched.
+- **Exclusions, reveal in folder, dates & confirmation:** Ignore files permanently via the **Exclusions whitelist**, inspect any item in Explorer/Finder, check modification dates, and confirm before moving anything to Trash.
+- **Verified releases:** Windows releases include `SHA256SUMS-windows.txt` for integrity checks.
 - **Bilingual UI (EN / RU) & update checker:** Instant language toggle plus built-in GitHub release update check.
 
 ---
 
-## Features (v0.4.0)
+## Features (v0.5.0)
 
 ### 1. Safe Cache Cleaner (*"Where did my gigabytes go?"*)
 - **Messengers** — Media caches from Telegram Desktop (`user_data`), Discord, and WhatsApp.
@@ -37,26 +37,30 @@ Most PC cleaners are either bloated, full of ads/subscriptions, or dangerously v
 - **Forgotten Installers** — `.exe`, `.msi`, `.dmg`, `.pkg`, `.iso`, `.zip`, `.rar`, `.7z` in `Downloads` with selectable age threshold (**7 / 30 / 90 / 365 days**).
 - **System & Temp** — Application temporary folders and logs *(in-use files skipped automatically)*.
 - **Developer Caches (optional toggle)** — `npm`, `pip`, `Cargo` caches, `node_modules`, and Rust `target/` folders.
-- **Productivity extras:** Per-category search & sort (by size / date), **Reveal in folder**, **Lifetime freed counter**, and **One-click OS Recycle Bin** inspection & emptying (Windows, with confirmation dialog).
+- **Extras:** Search & sort (size/date), **Exclusions whitelist**, **Reveal in folder**, **Cleanup history & lifetime freed counter**, and **OS Recycle Bin / Trash** inspection & emptying (Windows & macOS, with confirmation).
 
 ### 2. Disk Analyzer (*"Where did the disk space go?"*)
-- Pick any drive (`C:\`, `D:\`) or quick folder (`Home`, `Downloads`, `Desktop`) to see the **Top 20 heaviest folders & files** with visual bars, drill-down navigation, and **Reveal in folder**.
+- Pick any drive or quick folder to see the **Top 20 heaviest folders & files** with visual bars, drill-down navigation, and **Reveal in folder**.
 
-### 3. What's Slow? (*"Who is slowing down my PC & network?"*)
-- Grouped **Top 5 apps by RAM** and **Top 5 apps by CPU** in plain language (without hundreds of duplicate `svchost.exe` rows) + live network interface throughput.
+### 3. Duplicate File Finder (SHA-256)
+- Finds byte-identical files in any selected folder. Keeps the oldest copy unchecked by default and moves selected extra copies to OS Trash.
 
-### 4. Startup Auditor
+### 4. What's Slow? (*"Who is slowing down my PC & network?"*)
+- Grouped **Top 5 apps by RAM** and **Top 5 apps by CPU** in plain language + live network throughput.
+- **End app** button with confirmation dialog and a hard blocklist protecting critical OS services.
+
+### 5. Startup Auditor
 - Lists user-level startup entries (Windows `HKCU\Run` & Startup folder, macOS `LaunchAgents`, Linux `~/.config/autostart`) with **one-click reversible disable/enable**.
 
-### 5. PC Passport
-- Single-screen summary of OS, kernel, uptime, CPU model & cores, RAM usage, drives (`SSD`/`HDD`, free space bar), **SSD/HDD Health status** (Windows), and **laptop battery charge + health / wear %** (Windows).
+### 6. PC Passport
+- OS, kernel, uptime, CPU model & cores, RAM usage, drives (`SSD`/`HDD`, free space bar), **SSD/HDD Health status** (Windows), and **laptop battery charge + health / wear %** (Windows & macOS).
 
 ---
 
 ## Download
 
 Grab the latest build from [**GitHub Releases**](https://github.com/pirotehnikng-cloud/AirPC/releases):
-- **Windows Portable (no installation):** `AirPC-*-windows-x64-portable.exe` or `.zip`
+- **Windows Portable (no installation):** `AirPC-*-windows-x64-portable.exe` or `.zip` (+ `SHA256SUMS-windows.txt`)
 - **Windows Installer:** `*-setup.exe` / `.msi`
 - **macOS:** `.dmg`
 
@@ -64,7 +68,7 @@ Grab the latest build from [**GitHub Releases**](https://github.com/pirotehnikng
 
 ## Tech Stack
 
-- **Desktop & Backend:** [Tauri v2](https://v2.tauri.app/) + **Rust** (`jwalk`, `rayon`, `trash`, `sysinfo`, `dirs`, `winreg`)
+- **Desktop & Backend:** [Tauri v2](https://v2.tauri.app/) + **Rust** (`jwalk`, `rayon`, `trash`, `sysinfo`, `sha2`, `dirs`, `winreg`)
 - **Frontend:** **Svelte 5** + **TypeScript** + **Tailwind CSS v4** + **Lucide Icons**
 - **CI / Releases:** GitHub Actions (`.github/workflows/ci.yml` & `.github/workflows/release.yml`)
 

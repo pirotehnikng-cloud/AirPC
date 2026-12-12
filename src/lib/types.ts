@@ -1,5 +1,11 @@
 export type Lang = "ru" | "en";
-export type ActiveTab = "cleaner" | "analyzer" | "activity" | "startup" | "passport";
+export type ActiveTab =
+  | "cleaner"
+  | "analyzer"
+  | "duplicates"
+  | "activity"
+  | "startup"
+  | "passport";
 
 export interface CleanableItem {
   id: string;
@@ -51,6 +57,27 @@ export interface DirectoryAnalysis {
   parentPath?: string | null;
   totalBytes: number;
   entries: AnalyzedEntry[];
+  durationMs: number;
+}
+
+export interface DuplicateFile {
+  name: string;
+  path: string;
+  modifiedAtMs?: number | null;
+}
+
+export interface DuplicateGroup {
+  hash: string;
+  sizeBytes: number;
+  wastedBytes: number;
+  files: DuplicateFile[];
+}
+
+export interface DuplicateScanResult {
+  scannedPath: string;
+  totalWastedBytes: number;
+  groupCount: number;
+  groups: DuplicateGroup[];
   durationMs: number;
 }
 
@@ -131,9 +158,16 @@ export interface PcPassport {
   battery?: BatteryInfo | null;
 }
 
+export interface CleanHistoryEntry {
+  timestampMs: number;
+  freedBytes: number;
+  deletedCount: number;
+}
+
 export interface CleanHistory {
   totalFreedBytes: number;
   totalCleanRuns: number;
+  entries: CleanHistoryEntry[];
 }
 
 export interface UpdateInfo {

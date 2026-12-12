@@ -1,6 +1,6 @@
 [package]
 name = "airpc"
-version = "0.4.0"
+version = "0.5.0"
 description = "AirPC — Human-friendly PC X-ray and safe cache cleaner"
 authors = ["AirPC Contributors"]
 license = "MIT"
@@ -22,6 +22,7 @@ rayon = "1.10"
 trash = "5"
 dirs = "6"
 sysinfo = "0.33"
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

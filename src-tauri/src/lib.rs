@@ -1,8 +1,12 @@
 mod diagnostics;
+mod duplicates;
 mod scanner;
 mod startup;
 
-use diagnostics::{collect_activity, collect_passport, ActivitySnapshot, PcPassport};
+use diagnostics::{
+    collect_activity, collect_passport, kill_app_by_name, ActivitySnapshot, PcPassport,
+};
+use duplicates::{find_duplicates, DuplicateScanResult};
 use scanner::{
     analyze_directory, clean_paths, empty_trash, get_quick_paths, get_trash_info,
     reveal_in_folder, scan_all, CleanResult, DirectoryAnalysis, QuickPath, ScanResult, TrashInfo,
@@ -49,6 +53,13 @@ async fn analyze_path(path: String) -> Result<DirectoryAnalysis, String> {
 }
 
 #[tauri::command]
+async fn scan_duplicates(path: String) -> Result<DuplicateScanResult, String> {
+    tauri::async_runtime::spawn_blocking(move || find_duplicates(&path))
+        .await
+        .map_err(|e| format!("Duplicate scan failed: {e}"))?
+}
+
+#[tauri::command]
 async fn fetch_trash_info() -> Result<TrashInfo, String> {
     tauri::async_runtime::spawn_blocking(get_trash_info)
         .await
@@ -67,6 +78,13 @@ async fn get_system_activity() -> Result<ActivitySnapshot, String> {
     tauri::async_runtime::spawn_blocking(collect_activity)
         .await
         .map_err(|e| format!("Activity task failed: {e}"))
+}
+
+#[tauri::command]
+async fn kill_app(raw_name: String) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || kill_app_by_name(&raw_name))
+        .await
+        .map_err(|e| format!("Kill app failed: {e}"))?
 }
 
 #[tauri::command]
@@ -99,9 +117,11 @@ pub fn run() {
             reveal_path,
             get_quick_analyzer_paths,
             analyze_path,
+            scan_duplicates,
             fetch_trash_info,
             empty_os_trash,
             get_system_activity,
+            kill_app,
             get_startup_entries,
             set_startup_enabled,
             get_pc_passport

@@ -49,7 +49,7 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
-      - name: Upload Windows Portable (.exe and .zip)
+      - name: Upload Windows Portable (.exe, .zip) and SHA256SUMS
         if: matrix.platform == 'windows-latest'
         shell: pwsh
         env:
@@ -60,4 +60,10 @@ jobs:
           $zipName = "AirPC-$ver-windows-x64-portable.zip"
           Copy-Item "src-tauri/target/release/airpc.exe" $exeName -Force
           Compress-Archive -Path $exeName -DestinationPath $zipName -Force
-          gh release upload "v$ver" $exeName $zipName --clobber
+          $sums = @()
+          foreach ($f in @($exeName, $zipName)) {
+            $h = (Get-FileHash -Algorithm SHA256 -Path $f).Hash.ToLower()
+            $sums += "$h  $f"
+          }
+          $sums | Set-Content -Path "SHA256SUMS-windows.txt" -Encoding UTF8
+          gh release upload "v$ver" $exeName $zipName "SHA256SUMS-windows.txt" --clobber

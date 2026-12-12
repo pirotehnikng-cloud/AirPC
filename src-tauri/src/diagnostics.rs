@@ -268,7 +268,51 @@ try {
     })
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+fn query_battery() -> Option<BatteryInfo> {
+    use std::process::Command;
+    let output = Command::new("ioreg")
+        .args(["-rn", "AppleSmartBattery"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let parse_num = |key: &str| -> Option<u64> {
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with(&format!("\"{key}\"")) {
+                if let Some((_, rhs)) = trimmed.split_once('=') {
+                    return rhs.trim().parse::<u64>().ok();
+                }
+            }
+        }
+        None
+    };
+    let current = parse_num("CurrentCapacity");
+    let max_cap = parse_num("MaxCapacity");
+    let design = parse_num("DesignCapacity");
+    let charge = match (current, max_cap) {
+        (Some(c), Some(m)) if m > 0 => Some(((c * 100) / m).min(100) as u32),
+        _ => None,
+    };
+    let health = match (max_cap, design) {
+        (Some(m), Some(d)) if d > 0 => Some(((m * 100) / d).min(100) as u32),
+        _ => None,
+    };
+    let wear = health.map(|h| 100u32.saturating_sub(h));
+    let is_charging = text.contains("\"IsCharging\" = Yes");
+    let status = if is_charging { "AC / Charging" } else { "Discharging / AC" }.to_string();
+    Some(BatteryInfo {
+        charge_percent: charge,
+        status,
+        health_percent: health,
+        wear_percent: wear,
+    })
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn query_battery() -> Option<BatteryInfo> {
     None
 }
@@ -322,6 +366,58 @@ $disks | ConvertTo-Json -Compress
 #[cfg(not(target_os = "windows"))]
 fn query_physical_disks() -> Vec<PhysicalDiskHealth> {
     Vec::new()
+}
+
+/// Safely terminates a user application by its normalized process name.
+/// Refuses to kill protected system processes.
+pub fn kill_app_by_name(raw_name: &str) -> Result<usize, String> {
+    let target = raw_name.trim().to_ascii_lowercase();
+    const PROTECTED: &[&str] = &[
+        "svchost",
+        "runtimebroker",
+        "dllhost",
+        "conhost",
+        "csrss",
+        "services",
+        "lsass",
+        "winlogon",
+        "dwm",
+        "explorer",
+        "searchhost",
+        "searchindexer",
+        "system",
+        "smss",
+        "wininit",
+        "airpc",
+        "kernel_task",
+        "launchd",
+        "systemd",
+    ];
+    if target.is_empty() || PROTECTED.contains(&target.as_str()) {
+        return Err("Protected system process cannot be terminated".to_string());
+    }
+
+    let mut sys = System::new_all();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let mut killed = 0usize;
+
+    for proc_ in sys.processes().values() {
+        let name = proc_.name().to_string_lossy().to_string();
+        let clean = name
+            .strip_suffix(".exe")
+            .or_else(|| name.strip_suffix(".EXE"))
+            .unwrap_or(&name)
+            .to_ascii_lowercase();
+        if clean == target && proc_.kill() {
+            killed += 1;
+        }
+    }
+
+    if killed == 0 {
+        Err("No matching running processes found".to_string())
+    } else {
+        Ok(killed)
+    }
 }
 
 /// Collects hardware, OS, disk, SSD health, and battery summary.
