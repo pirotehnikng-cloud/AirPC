@@ -29,7 +29,7 @@ Most PC cleaners are either bloated, full of ads/subscriptions, or dangerously v
 
 ---
 
-## Features (v0.5.0)
+## Features (v0.6.0)
 
 ### 1. Safe Cache Cleaner (*"Where did my gigabytes go?"*)
 - **Messengers** — Media caches from Telegram Desktop (`user_data`), Discord, and WhatsApp.
@@ -54,6 +54,7 @@ Most PC cleaners are either bloated, full of ads/subscriptions, or dangerously v
 
 ### 6. PC Passport
 - OS, kernel, uptime, CPU model & cores, RAM usage, drives (`SSD`/`HDD`, free space bar), **SSD/HDD Health status** (Windows), and **laptop battery charge + health / wear %** (Windows & macOS).
+- **Expandable Detailed Hardware Specs:** GPUs (VRAM, driver, resolution/Hz), individual **RAM sticks** (slot, type, MHz, manufacturer, part number), **Motherboard & BIOS**, detailed CPU (socket, clock, L2/L3 cache), network adapters (MAC/IP), audio devices, and **one-click Copy Full Specs**.
 
 ---
 

@@ -158,6 +158,63 @@ export interface PcPassport {
   battery?: BatteryInfo | null;
 }
 
+export interface GpuInfo {
+  name: string;
+  vramBytes?: number | null;
+  driverVersion: string;
+  resolution: string;
+  refreshRate?: number | null;
+}
+
+export interface RamModuleInfo {
+  slot: string;
+  manufacturer: string;
+  partNumber: string;
+  capacityBytes: number;
+  speedMhz?: number | null;
+  memoryType: string;
+}
+
+export interface MotherboardInfo {
+  manufacturer: string;
+  product: string;
+  biosVersion: string;
+  biosDate: string;
+  systemModel: string;
+  architecture: string;
+}
+
+export interface CpuDetailInfo {
+  name: string;
+  manufacturer: string;
+  socket: string;
+  maxClockMhz?: number | null;
+  l2CacheKb?: number | null;
+  l3CacheKb?: number | null;
+  physicalCores: number;
+  logicalCores: number;
+}
+
+export interface NetworkAdapterInfo {
+  name: string;
+  macAddress: string;
+  ips: string[];
+}
+
+export interface AudioDeviceInfo {
+  name: string;
+  manufacturer: string;
+}
+
+export interface DetailedPassport {
+  gpus: GpuInfo[];
+  ramModules: RamModuleInfo[];
+  motherboard: MotherboardInfo;
+  cpu: CpuDetailInfo;
+  networkAdapters: NetworkAdapterInfo[];
+  audioDevices: AudioDeviceInfo[];
+}
+
 export interface CleanHistoryEntry {
   timestampMs: number;
   freedBytes: number;

@@ -112,6 +112,26 @@ export interface Translations {
   analyzerTopLabel: (count: number, duration: string) => string;
   passportHealthTitle: string;
   passportBatteryHealth: (health: number, wear: number) => string;
+  passportDetailsShow: string;
+  passportDetailsHide: string;
+  passportDetailsLoading: string;
+  passportCopySpecs: string;
+  passportGpuTitle: string;
+  passportRamModulesTitle: string;
+  passportMotherboardTitle: string;
+  passportCpuDetailTitle: string;
+  passportNetworkAdaptersTitle: string;
+  passportAudioTitle: string;
+  passportDriverLabel: string;
+  passportResolutionLabel: string;
+  passportVramLabel: string;
+  passportBiosLabel: string;
+  passportSocketLabel: string;
+  passportMaxClockLabel: string;
+  passportCacheLabel: string;
+  passportArchLabel: string;
+  passportModelLabel: string;
+  passportEmptyDetail: string;
   activityTitle: string;
   activitySubtitle: string;
   activityRefresh: string;
@@ -154,7 +174,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC никогда не стирает файлы мимо Корзины. Если что-то понадобится вернуть — откройте обычную Корзину и нажмите «Восстановить».",
     aboutBtn: "О программе",
     aboutTitle: "О программе AirPC",
-    aboutSubtitle: "Версия 0.5.0 • Open-Source (MIT)",
+    aboutSubtitle: "Версия 0.6.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC — лёгкая утилита без рекламы и подписок, которая переводит состояние диска на понятный человеку язык и помогает освободить десятки гигабайт без риска сломать систему.",
     aboutGuaranteesTitle: "Почему это безопасно:",
@@ -273,6 +293,26 @@ export const translations: Record<Lang, Translations> = {
     analyzerTopLabel: (count, duration) => `Показано топ-${count} за ${duration}`,
     passportHealthTitle: "Здоровье накопителей (SSD / HDD)",
     passportBatteryHealth: (health, wear) => `Здоровье: ${health}% (износ ${wear}%)`,
+    passportDetailsShow: "Показать подробные характеристики ПК",
+    passportDetailsHide: "Скрыть подробные характеристики",
+    passportDetailsLoading: "Собираю подробную информацию о железе...",
+    passportCopySpecs: "Скопировать весь паспорт ПК",
+    passportGpuTitle: "Видеокарты (GPU)",
+    passportRamModulesTitle: "Планки оперативной памяти (RAM)",
+    passportMotherboardTitle: "Материнская плата и BIOS",
+    passportCpuDetailTitle: "Процессор (подробно)",
+    passportNetworkAdaptersTitle: "Сетевые адаптеры",
+    passportAudioTitle: "Звуковые устройства",
+    passportDriverLabel: "Драйвер",
+    passportResolutionLabel: "Экран",
+    passportVramLabel: "Видеопамять",
+    passportBiosLabel: "BIOS",
+    passportSocketLabel: "Сокет",
+    passportMaxClockLabel: "Макс. частота",
+    passportCacheLabel: "Кэш",
+    passportArchLabel: "Архитектура",
+    passportModelLabel: "Модель системы",
+    passportEmptyDetail: "Нет данных для этой ОС или устройства.",
     activityTitle: "Кто сейчас тормозит и жрёт сеть?",
     activitySubtitle:
       "Топ-5 программ по памяти и процессору, сгруппированных на понятном языке (без сотен дублей svchost).",
@@ -359,7 +399,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC never wipes files permanently. If you ever need something back, just open your OS Recycle Bin / Trash and restore it.",
     aboutBtn: "About",
     aboutTitle: "About AirPC",
-    aboutSubtitle: "Version 0.5.0 • Open-Source (MIT)",
+    aboutSubtitle: "Version 0.6.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC is a lightweight, ad-free utility that translates disk usage into plain language so you can free tens of gigabytes in seconds without risking important files.",
     aboutGuaranteesTitle: "Why it's safe:",
@@ -478,6 +518,26 @@ export const translations: Record<Lang, Translations> = {
     analyzerTopLabel: (count, duration) => `Showing top ${count} in ${duration}`,
     passportHealthTitle: "Drive Health (SSD / HDD)",
     passportBatteryHealth: (health, wear) => `Health: ${health}% (wear ${wear}%)`,
+    passportDetailsShow: "Show detailed hardware specs",
+    passportDetailsHide: "Hide detailed specs",
+    passportDetailsLoading: "Gathering detailed hardware info...",
+    passportCopySpecs: "Copy full PC specs",
+    passportGpuTitle: "Graphics Cards (GPU)",
+    passportRamModulesTitle: "Memory Modules (RAM)",
+    passportMotherboardTitle: "Motherboard & BIOS",
+    passportCpuDetailTitle: "Processor (Detailed)",
+    passportNetworkAdaptersTitle: "Network Adapters",
+    passportAudioTitle: "Audio Devices",
+    passportDriverLabel: "Driver",
+    passportResolutionLabel: "Display",
+    passportVramLabel: "VRAM",
+    passportBiosLabel: "BIOS",
+    passportSocketLabel: "Socket",
+    passportMaxClockLabel: "Max Clock",
+    passportCacheLabel: "Cache",
+    passportArchLabel: "Architecture",
+    passportModelLabel: "System Model",
+    passportEmptyDetail: "No data reported on this OS or device.",
     activityTitle: "Who is slowing down PC & network?",
     activitySubtitle:
       "Top 5 apps by RAM & CPU, grouped in plain language without hundreds of duplicate system processes.",

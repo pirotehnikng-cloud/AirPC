@@ -420,6 +420,393 @@ pub fn kill_app_by_name(raw_name: &str) -> Result<usize, String> {
     }
 }
 
+/// Detailed GPU information.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuInfo {
+    pub name: String,
+    pub vram_bytes: Option<u64>,
+    pub driver_version: String,
+    pub resolution: String,
+    pub refresh_rate: Option<u32>,
+}
+
+/// Physical RAM stick details.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RamModuleInfo {
+    pub slot: String,
+    pub manufacturer: String,
+    pub part_number: String,
+    pub capacity_bytes: u64,
+    pub speed_mhz: Option<u32>,
+    pub memory_type: String,
+}
+
+/// Motherboard, BIOS, and system model details.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotherboardInfo {
+    pub manufacturer: String,
+    pub product: String,
+    pub bios_version: String,
+    pub bios_date: String,
+    pub system_model: String,
+    pub architecture: String,
+}
+
+/// Detailed CPU specs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuDetailInfo {
+    pub name: String,
+    pub manufacturer: String,
+    pub socket: String,
+    pub max_clock_mhz: Option<u32>,
+    pub l2_cache_kb: Option<u64>,
+    pub l3_cache_kb: Option<u64>,
+    pub physical_cores: usize,
+    pub logical_cores: usize,
+}
+
+/// Network adapter details.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkAdapterInfo {
+    pub name: String,
+    pub mac_address: String,
+    pub ips: Vec<String>,
+}
+
+/// Audio device details.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDeviceInfo {
+    pub name: String,
+    pub manufacturer: String,
+}
+
+/// Full detailed hardware passport loaded on demand.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailedPassport {
+    pub gpus: Vec<GpuInfo>,
+    pub ram_modules: Vec<RamModuleInfo>,
+    pub motherboard: MotherboardInfo,
+    pub cpu: CpuDetailInfo,
+    pub network_adapters: Vec<NetworkAdapterInfo>,
+    pub audio_devices: Vec<AudioDeviceInfo>,
+}
+
+#[cfg(target_os = "windows")]
+pub fn collect_detailed_specs() -> DetailedPassport {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let mut sys = System::new_all();
+    sys.refresh_cpu_all();
+    let phys_cores = sys.physical_core_count().unwrap_or(0);
+    let log_cores = sys.cpus().len();
+    let fallback_cpu = sys
+        .cpus()
+        .first()
+        .map(|c| c.brand().trim().to_string())
+        .unwrap_or_else(|| "Unknown CPU".to_string());
+
+    let script = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object {
+  $res = if ($_.CurrentHorizontalResolution -and $_.CurrentVerticalResolution) { "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" } else { "" }
+  @{
+    name = "$($_.Name)"
+    vram = if ($_.AdapterRAM) { [int64]$_.AdapterRAM } else { $null }
+    driver = "$($_.DriverVersion)"
+    resolution = $res
+    refresh = if ($_.CurrentRefreshRate) { [int]$_.CurrentRefreshRate } else { $null }
+  }
+})
+$ram = @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object {
+  $mtype = switch ([int]$_.SMBIOSMemoryType) {
+    24 { "DDR3" }
+    26 { "DDR4" }
+    30 { "LPDDR4" }
+    34 { "DDR5" }
+    35 { "LPDDR5" }
+    default { if ($_.MemoryType -eq 24) { "DDR3" } else { "RAM" } }
+  }
+  @{
+    slot = "$($_.DeviceLocator)"
+    manufacturer = "$($_.Manufacturer)".Trim()
+    partNumber = "$($_.PartNumber)".Trim()
+    capacity = [int64]$_.Capacity
+    speed = if ($_.ConfiguredClockSpeed) { [int]$_.ConfiguredClockSpeed } elseif ($_.Speed) { [int]$_.Speed } else { $null }
+    memoryType = $mtype
+  }
+})
+$bb = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
+$bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
+$cs = Get-CimInstance Win32_ComputerSystem | Select-Object -First 1
+$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+$nets = @(Get-CimInstance Win32_NetworkAdapterConfiguration | Where-Object { $_.IPEnabled -eq $true } | ForEach-Object {
+  @{
+    name = "$($_.Description)"
+    mac = "$($_.MACAddress)"
+    ips = @($_.IPAddress | Where-Object { $_ })
+  }
+})
+$audio = @(Get-CimInstance Win32_SoundDevice | ForEach-Object {
+  @{
+    name = "$($_.Name)"
+    manufacturer = "$($_.Manufacturer)"
+  }
+})
+$biosDate = if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString("yyyy-MM-dd") } else { "" }
+@{
+  gpus = $gpus
+  ram = $ram
+  motherboard = @{
+    manufacturer = "$($bb.Manufacturer)".Trim()
+    product = "$($bb.Product)".Trim()
+    biosVersion = "$($bios.SMBIOSBIOSVersion)".Trim()
+    biosDate = $biosDate
+    systemModel = "$($cs.Manufacturer) $($cs.Model)".Trim()
+  }
+  cpu = @{
+    name = "$($cpu.Name)".Trim()
+    manufacturer = "$($cpu.Manufacturer)".Trim()
+    socket = "$($cpu.SocketDesignation)".Trim()
+    maxClock = if ($cpu.MaxClockSpeed) { [int]$cpu.MaxClockSpeed } else { $null }
+    l2 = if ($cpu.L2CacheSize) { [int64]$cpu.L2CacheSize } else { $null }
+    l3 = if ($cpu.L3CacheSize) { [int64]$cpu.L3CacheSize } else { $null }
+  }
+  nets = $nets
+  audio = $audio
+} | ConvertTo-Json -Depth 5 -Compress
+"#;
+
+    let output = Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-NoProfile", "-Command", script])
+        .output();
+
+    if let Ok(out) = output {
+        if out.status.success() {
+            let txt = String::from_utf8_lossy(&out.stdout);
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(txt.trim()) {
+                let gpus = val
+                    .get("gpus")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|g| {
+                                let name = g.get("name")?.as_str()?.trim().to_string();
+                                if name.is_empty() {
+                                    return None;
+                                }
+                                Some(GpuInfo {
+                                    name,
+                                    vram_bytes: g.get("vram").and_then(|v| v.as_u64()),
+                                    driver_version: g
+                                        .get("driver")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string(),
+                                    resolution: g
+                                        .get("resolution")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string(),
+                                    refresh_rate: g
+                                        .get("refresh")
+                                        .and_then(|v| v.as_u64())
+                                        .map(|n| n as u32),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let ram_modules = val
+                    .get("ram")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|r| {
+                                let cap = r.get("capacity")?.as_u64()?;
+                                Some(RamModuleInfo {
+                                    slot: r.get("slot").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                                    manufacturer: r.get("manufacturer").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                                    part_number: r.get("partNumber").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                                    capacity_bytes: cap,
+                                    speed_mhz: r.get("speed").and_then(|v| v.as_u64()).map(|n| n as u32),
+                                    memory_type: r.get("memoryType").and_then(|v| v.as_str()).unwrap_or("RAM").to_string(),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let mb = val.get("motherboard");
+                let motherboard = MotherboardInfo {
+                    manufacturer: mb.and_then(|m| m.get("manufacturer")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    product: mb.and_then(|m| m.get("product")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    bios_version: mb.and_then(|m| m.get("biosVersion")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    bios_date: mb.and_then(|m| m.get("biosDate")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    system_model: mb.and_then(|m| m.get("systemModel")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    architecture: std::env::consts::ARCH.to_string(),
+                };
+
+                let c = val.get("cpu");
+                let cpu_name = c
+                    .and_then(|x| x.get("name"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&fallback_cpu)
+                    .to_string();
+                let cpu = CpuDetailInfo {
+                    name: cpu_name,
+                    manufacturer: c.and_then(|x| x.get("manufacturer")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    socket: c.and_then(|x| x.get("socket")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    max_clock_mhz: c.and_then(|x| x.get("maxClock")).and_then(|v| v.as_u64()).map(|n| n as u32),
+                    l2_cache_kb: c.and_then(|x| x.get("l2")).and_then(|v| v.as_u64()),
+                    l3_cache_kb: c.and_then(|x| x.get("l3")).and_then(|v| v.as_u64()),
+                    physical_cores: phys_cores,
+                    logical_cores: log_cores,
+                };
+
+                let network_adapters = val
+                    .get("nets")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|n| {
+                                let name = n.get("name")?.as_str()?.to_string();
+                                let ips = n
+                                    .get("ips")
+                                    .and_then(|v| v.as_array())
+                                    .map(|a| {
+                                        a.iter()
+                                            .filter_map(|ip| ip.as_str().map(String::from))
+                                            .collect()
+                                    })
+                                    .unwrap_or_default();
+                                Some(NetworkAdapterInfo {
+                                    name,
+                                    mac_address: n.get("mac").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                                    ips,
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let audio_devices = val
+                    .get("audio")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|a| {
+                                let name = a.get("name")?.as_str()?.trim().to_string();
+                                if name.is_empty() {
+                                    return None;
+                                }
+                                Some(AudioDeviceInfo {
+                                    name,
+                                    manufacturer: a.get("manufacturer").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                return DetailedPassport {
+                    gpus,
+                    ram_modules,
+                    motherboard,
+                    cpu,
+                    network_adapters,
+                    audio_devices,
+                };
+            }
+        }
+    }
+
+    DetailedPassport {
+        gpus: Vec::new(),
+        ram_modules: Vec::new(),
+        motherboard: MotherboardInfo {
+            manufacturer: String::new(),
+            product: String::new(),
+            bios_version: String::new(),
+            bios_date: String::new(),
+            system_model: String::new(),
+            architecture: std::env::consts::ARCH.to_string(),
+        },
+        cpu: CpuDetailInfo {
+            name: fallback_cpu,
+            manufacturer: String::new(),
+            socket: String::new(),
+            max_clock_mhz: None,
+            l2_cache_kb: None,
+            l3_cache_kb: None,
+            physical_cores: phys_cores,
+            logical_cores: log_cores,
+        },
+        network_adapters: Vec::new(),
+        audio_devices: Vec::new(),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn collect_detailed_specs() -> DetailedPassport {
+    let mut sys = System::new_all();
+    sys.refresh_cpu_all();
+    let cpu_name = sys
+        .cpus()
+        .first()
+        .map(|c| c.brand().trim().to_string())
+        .unwrap_or_else(|| "Unknown CPU".to_string());
+    let networks = Networks::new_with_refreshed_list();
+    let network_adapters = networks
+        .iter()
+        .map(|(name, data)| NetworkAdapterInfo {
+            name: name.clone(),
+            mac_address: data.mac_address().to_string(),
+            ips: data
+                .ip_networks()
+                .iter()
+                .map(|ip| ip.addr.to_string())
+                .collect(),
+        })
+        .collect();
+
+    DetailedPassport {
+        gpus: Vec::new(),
+        ram_modules: Vec::new(),
+        motherboard: MotherboardInfo {
+            manufacturer: String::new(),
+            product: String::new(),
+            bios_version: String::new(),
+            bios_date: String::new(),
+            system_model: System::host_name().unwrap_or_default(),
+            architecture: std::env::consts::ARCH.to_string(),
+        },
+        cpu: CpuDetailInfo {
+            name: cpu_name,
+            manufacturer: String::new(),
+            socket: String::new(),
+            max_clock_mhz: None,
+            l2_cache_kb: None,
+            l3_cache_kb: None,
+            physical_cores: sys.physical_core_count().unwrap_or(0),
+            logical_cores: sys.cpus().len(),
+        },
+        network_adapters,
+        audio_devices: Vec::new(),
+    }
+}
+
 /// Collects hardware, OS, disk, SSD health, and battery summary.
 pub fn collect_passport() -> PcPassport {
     let mut sys = System::new_all();

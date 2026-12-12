@@ -4,7 +4,8 @@ mod scanner;
 mod startup;
 
 use diagnostics::{
-    collect_activity, collect_passport, kill_app_by_name, ActivitySnapshot, PcPassport,
+    collect_activity, collect_detailed_specs, collect_passport, kill_app_by_name,
+    ActivitySnapshot, DetailedPassport, PcPassport,
 };
 use duplicates::{find_duplicates, DuplicateScanResult};
 use scanner::{
@@ -108,6 +109,13 @@ async fn get_pc_passport() -> Result<PcPassport, String> {
         .map_err(|e| format!("Passport task failed: {e}"))
 }
 
+#[tauri::command]
+async fn get_detailed_passport() -> Result<DetailedPassport, String> {
+    tauri::async_runtime::spawn_blocking(collect_detailed_specs)
+        .await
+        .map_err(|e| format!("Detailed passport failed: {e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -124,7 +132,8 @@ pub fn run() {
             kill_app,
             get_startup_entries,
             set_startup_enabled,
-            get_pc_passport
+            get_pc_passport,
+            get_detailed_passport
         ])
         .run(tauri::generate_context!())
         .expect("error while running AirPC");

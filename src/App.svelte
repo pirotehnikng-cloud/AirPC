@@ -26,6 +26,7 @@
     Info,
     Laptop,
     MessageSquare,
+    Monitor,
     Network,
     PieChart,
     Power,
@@ -35,6 +36,7 @@
     Sparkles,
     SquareX,
     Trash2,
+    Volume2,
     Wrench,
     X,
   } from "lucide-svelte";
@@ -53,6 +55,7 @@
     CleanHistory,
     CleanResult,
     CleanableItem,
+    DetailedPassport,
     DirectoryAnalysis,
     DuplicateScanResult,
     Lang,
@@ -65,7 +68,7 @@
     AppUsage,
   } from "./lib/types";
 
-  const APP_VERSION = "0.5.0";
+  const APP_VERSION = "0.6.0";
   const HISTORY_KEY = "airpc_clean_history";
   const EXCLUSIONS_KEY = "airpc_excluded_paths";
   const AGE_OPTIONS = [7, 30, 90, 365];
@@ -155,6 +158,10 @@
   // Passport state
   let isLoadingPassport = $state(false);
   let passport = $state<PcPassport | null>(null);
+  let showDetailedPassport = $state(false);
+  let isLoadingDetails = $state(false);
+  let detailedPassport = $state<DetailedPassport | null>(null);
+  let specsCopied = $state(false);
 
   // Shared UI state
   let errorMessage = $state<string | null>(null);
@@ -848,10 +855,104 @@
           battery: { chargePercent: 84, status: "AC / Charging", healthPercent: 92, wearPercent: 8 },
         };
       }
+      if (showDetailedPassport) {
+        await loadDetailedPassport();
+      }
     } catch (err) {
       errorMessage = String(err);
     } finally {
       isLoadingPassport = false;
+    }
+  }
+
+  async function loadDetailedPassport() {
+    isLoadingDetails = true;
+    errorMessage = null;
+    try {
+      if (isTauriRuntime()) {
+        detailedPassport = await invoke<DetailedPassport>("get_detailed_passport");
+      } else {
+        await new Promise((r) => setTimeout(r, 250));
+        detailedPassport = {
+          gpus: [
+            { name: "NVIDIA GeForce RTX 4060 Laptop GPU", vramBytes: 8_589_934_592, driverVersion: "32.0.15.7615", resolution: "2560x1600", refreshRate: 165 },
+            { name: "AMD Radeon 780M Graphics", vramBytes: 536_870_912, driverVersion: "31.0.24002.92", resolution: "2560x1600", refreshRate: 165 },
+          ],
+          ramModules: [
+            { slot: "DIMM 0", manufacturer: "Samsung", partNumber: "M425R2GA3BB0-CWMOD", capacityBytes: 17_179_869_184, speedMhz: 5600, memoryType: "DDR5" },
+            { slot: "DIMM 1", manufacturer: "Samsung", partNumber: "M425R2GA3BB0-CWMOD", capacityBytes: 17_179_869_184, speedMhz: 5600, memoryType: "DDR5" },
+          ],
+          motherboard: {
+            manufacturer: "ASUSTeK COMPUTER INC.",
+            product: "G614JV",
+            biosVersion: "G614JV.329",
+            biosDate: "2024-09-12",
+            systemModel: "ASUS ROG Strix G16",
+            architecture: "x86_64",
+          },
+          cpu: {
+            name: "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
+            manufacturer: "AuthenticAMD",
+            socket: "FP8",
+            maxClockMhz: 3801,
+            l2CacheKb: 8192,
+            l3CacheKb: 16384,
+            physicalCores: 8,
+            logicalCores: 16,
+          },
+          networkAdapters: [
+            { name: "Intel(R) Wi-Fi 6E AX211 160MHz", macAddress: "AA:BB:CC:DD:EE:FF", ips: ["192.168.1.42"] },
+          ],
+          audioDevices: [
+            { name: "Realtek High Definition Audio", manufacturer: "Realtek" },
+          ],
+        };
+      }
+    } catch (err) {
+      errorMessage = String(err);
+    } finally {
+      isLoadingDetails = false;
+    }
+  }
+
+  async function toggleDetailedPassport() {
+    showDetailedPassport = !showDetailedPassport;
+    if (showDetailedPassport && !detailedPassport && !isLoadingDetails) {
+      await loadDetailedPassport();
+    }
+  }
+
+  async function copyFullPassport() {
+    if (!passport || !detailedPassport) return;
+    const lines: string[] = [
+      `=== AirPC Hardware Passport (v${APP_VERSION}) ===`,
+      `Host: ${passport.hostName}`,
+      `OS: ${passport.osName} ${passport.osVersion} (Kernel ${passport.kernelVersion})`,
+      `Model: ${detailedPassport.motherboard.systemModel || "-"}`,
+      `Motherboard: ${detailedPassport.motherboard.manufacturer} ${detailedPassport.motherboard.product}`,
+      `BIOS: ${detailedPassport.motherboard.biosVersion} (${detailedPassport.motherboard.biosDate})`,
+      `CPU: ${detailedPassport.cpu.name} (${detailedPassport.cpu.physicalCores}C/${detailedPassport.cpu.logicalCores}T, ${detailedPassport.cpu.maxClockMhz ?? "?"} MHz)`,
+      `RAM: ${formatBytes(passport.totalMemoryBytes, lang)}`,
+      ...detailedPassport.ramModules.map(
+        (r) => `  - ${r.slot}: ${formatBytes(r.capacityBytes, lang)} ${r.memoryType} ${r.speedMhz ?? ""}MHz (${r.manufacturer} ${r.partNumber})`
+      ),
+      `GPU:`,
+      ...detailedPassport.gpus.map(
+        (g) => `  - ${g.name} (${g.vramBytes ? formatBytes(g.vramBytes, lang) : "N/A"}, driver ${g.driverVersion}, ${g.resolution}${g.refreshRate ? ` @ ${g.refreshRate}Hz` : ""})`
+      ),
+      `Drives:`,
+      ...passport.disks.map(
+        (d) => `  - ${d.mountPoint} ${d.kind} (${d.fileSystem}): ${formatBytes(d.availableBytes, lang)} free / ${formatBytes(d.totalBytes, lang)}`
+      ),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      specsCopied = true;
+      setTimeout(() => {
+        specsCopied = false;
+      }, 2000);
+    } catch {
+      // Ignore clipboard failures
     }
   }
 
@@ -1957,6 +2058,198 @@
             </div>
           {:else}
             <p class="text-xs text-slate-400">{t.passportNoBattery}</p>
+          {/if}
+        </section>
+
+        <!-- Expandable Detailed Hardware Specs -->
+        <section class="rounded-2xl border border-slate-800 bg-slate-900/70">
+          <div class="flex flex-wrap items-center justify-between gap-3 p-5">
+            <button
+              type="button"
+              onclick={toggleDetailedPassport}
+              class="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-white transition hover:text-sky-300"
+            >
+              {#if showDetailedPassport}
+                <ChevronDown class="h-4 w-4 text-sky-400" />
+                <span>{t.passportDetailsHide}</span>
+              {:else}
+                <ChevronRight class="h-4 w-4 text-sky-400" />
+                <span>{t.passportDetailsShow}</span>
+              {/if}
+            </button>
+
+            {#if showDetailedPassport && detailedPassport}
+              <button
+                type="button"
+                onclick={copyFullPassport}
+                class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+              >
+                {#if specsCopied}
+                  <Check class="h-3.5 w-3.5 text-emerald-400" />
+                  <span>{t.copiedReport}</span>
+                {:else}
+                  <Copy class="h-3.5 w-3.5 text-sky-400" />
+                  <span>{t.passportCopySpecs}</span>
+                {/if}
+              </button>
+            {/if}
+          </div>
+
+          {#if showDetailedPassport}
+            <div class="space-y-4 border-t border-slate-800/80 p-5">
+              {#if isLoadingDetails}
+                <div class="flex items-center gap-2 text-xs text-slate-400">
+                  <RefreshCw class="h-4 w-4 animate-spin text-sky-400" />
+                  <span>{t.passportDetailsLoading}</span>
+                </div>
+              {:else if detailedPassport}
+                <!-- GPUs -->
+                <div class="space-y-2">
+                  <h4 class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-sky-300">
+                    <Monitor class="h-4 w-4" />
+                    <span>{t.passportGpuTitle}</span>
+                  </h4>
+                  {#if detailedPassport.gpus.length === 0}
+                    <p class="text-xs text-slate-500">{t.passportEmptyDetail}</p>
+                  {:else}
+                    <div class="grid gap-2.5 sm:grid-cols-2">
+                      {#each detailedPassport.gpus as gpu}
+                        <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 text-xs space-y-1">
+                          <p class="text-sm font-semibold text-white">{gpu.name}</p>
+                          {#if gpu.vramBytes}
+                            <p class="text-slate-300"><span class="text-slate-500">{t.passportVramLabel}:</span> {formatBytes(gpu.vramBytes, lang)}</p>
+                          {/if}
+                          {#if gpu.driverVersion}
+                            <p class="text-slate-300"><span class="text-slate-500">{t.passportDriverLabel}:</span> {gpu.driverVersion}</p>
+                          {/if}
+                          {#if gpu.resolution}
+                            <p class="text-slate-300">
+                              <span class="text-slate-500">{t.passportResolutionLabel}:</span>
+                              {gpu.resolution}{gpu.refreshRate ? ` @ ${gpu.refreshRate} Hz` : ""}
+                            </p>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+
+                <!-- RAM Modules -->
+                <div class="space-y-2">
+                  <h4 class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-sky-300">
+                    <Cpu class="h-4 w-4" />
+                    <span>{t.passportRamModulesTitle}</span>
+                  </h4>
+                  {#if detailedPassport.ramModules.length === 0}
+                    <p class="text-xs text-slate-500">{t.passportEmptyDetail}</p>
+                  {:else}
+                    <div class="grid gap-2.5 sm:grid-cols-2">
+                      {#each detailedPassport.ramModules as mod}
+                        <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 text-xs space-y-1">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="font-semibold text-white">{mod.slot || "RAM"} • {formatBytes(mod.capacityBytes, lang)}</span>
+                            <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-sky-300">
+                              {mod.memoryType}{mod.speedMhz ? ` ${mod.speedMhz} MHz` : ""}
+                            </span>
+                          </div>
+                          {#if mod.manufacturer || mod.partNumber}
+                            <p class="font-mono text-[11px] text-slate-400">{mod.manufacturer} {mod.partNumber}</p>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+
+                <!-- Motherboard & BIOS + CPU Details -->
+                <div class="grid gap-3 lg:grid-cols-2">
+                  <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs space-y-1.5">
+                    <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-sky-300">
+                      {t.passportMotherboardTitle}
+                    </h4>
+                    {#if detailedPassport.motherboard.systemModel}
+                      <p class="text-slate-300"><span class="text-slate-500">{t.passportModelLabel}:</span> {detailedPassport.motherboard.systemModel}</p>
+                    {/if}
+                    {#if detailedPassport.motherboard.manufacturer || detailedPassport.motherboard.product}
+                      <p class="text-white font-medium">{detailedPassport.motherboard.manufacturer} {detailedPassport.motherboard.product}</p>
+                    {/if}
+                    {#if detailedPassport.motherboard.biosVersion}
+                      <p class="text-slate-300">
+                        <span class="text-slate-500">{t.passportBiosLabel}:</span>
+                        {detailedPassport.motherboard.biosVersion}{detailedPassport.motherboard.biosDate ? ` (${detailedPassport.motherboard.biosDate})` : ""}
+                      </p>
+                    {/if}
+                    <p class="text-slate-300"><span class="text-slate-500">{t.passportArchLabel}:</span> {detailedPassport.motherboard.architecture}</p>
+                  </div>
+
+                  <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs space-y-1.5">
+                    <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-sky-300">
+                      {t.passportCpuDetailTitle}
+                    </h4>
+                    <p class="font-medium text-white">{detailedPassport.cpu.name}</p>
+                    {#if detailedPassport.cpu.socket}
+                      <p class="text-slate-300"><span class="text-slate-500">{t.passportSocketLabel}:</span> {detailedPassport.cpu.socket}</p>
+                    {/if}
+                    {#if detailedPassport.cpu.maxClockMhz}
+                      <p class="text-slate-300"><span class="text-slate-500">{t.passportMaxClockLabel}:</span> {detailedPassport.cpu.maxClockMhz} MHz</p>
+                    {/if}
+                    {#if detailedPassport.cpu.l2CacheKb || detailedPassport.cpu.l3CacheKb}
+                      <p class="text-slate-300">
+                        <span class="text-slate-500">{t.passportCacheLabel}:</span>
+                        {#if detailedPassport.cpu.l2CacheKb}L2 {(detailedPassport.cpu.l2CacheKb / 1024).toFixed(1)} MB {/if}
+                        {#if detailedPassport.cpu.l3CacheKb}L3 {(detailedPassport.cpu.l3CacheKb / 1024).toFixed(1)} MB{/if}
+                      </p>
+                    {/if}
+                    <p class="text-slate-300">{t.passportCoresLabel(detailedPassport.cpu.physicalCores, detailedPassport.cpu.logicalCores)}</p>
+                  </div>
+                </div>
+
+                <!-- Network Adapters -->
+                {#if detailedPassport.networkAdapters.length > 0}
+                  <div class="space-y-2">
+                    <h4 class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-sky-300">
+                      <Network class="h-4 w-4" />
+                      <span>{t.passportNetworkAdaptersTitle}</span>
+                    </h4>
+                    <div class="space-y-2">
+                      {#each detailedPassport.networkAdapters as net}
+                        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5 text-xs">
+                          <div>
+                            <p class="font-medium text-white">{net.name}</p>
+                            {#if net.macAddress}
+                              <p class="font-mono text-[11px] text-slate-500">MAC: {net.macAddress}</p>
+                            {/if}
+                          </div>
+                          <div class="font-mono text-[11px] text-emerald-300">
+                            {net.ips.join(", ")}
+                          </div>
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                {/if}
+
+                <!-- Audio Devices -->
+                {#if detailedPassport.audioDevices.length > 0}
+                  <div class="space-y-2">
+                    <h4 class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-sky-300">
+                      <Volume2 class="h-4 w-4" />
+                      <span>{t.passportAudioTitle}</span>
+                    </h4>
+                    <div class="grid gap-2 sm:grid-cols-2">
+                      {#each detailedPassport.audioDevices as aud}
+                        <div class="rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5 text-xs">
+                          <p class="font-medium text-white">{aud.name}</p>
+                          {#if aud.manufacturer}
+                            <p class="text-[11px] text-slate-500">{aud.manufacturer}</p>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                {/if}
+              {/if}
+            </div>
           {/if}
         </section>
       {/if}
