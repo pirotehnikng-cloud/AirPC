@@ -56,12 +56,41 @@ export interface Translations {
   confirmReassurance: string;
   confirmCancel: string;
   confirmProceed: string;
+  revealBtn: string;
+  installerAgeLabel: string;
+  daysOption: (days: number) => string;
+  searchPlaceholder: string;
+  sortBySize: string;
+  sortByDate: string;
+  noSearchMatches: string;
+  lifetimeFreedLabel: (size: string, runs: number) => string;
+  trashTitle: string;
+  trashItems: (count: number) => string;
+  emptyTrashBtn: string;
+  emptyingTrashBtn: string;
+  emptyTrashConfirmTitle: string;
+  emptyTrashConfirmText: string;
+  emptyTrashProceed: string;
+  updateAvailable: (ver: string) => string;
+  checkUpdatesBtn: string;
+  checkingUpdates: string;
+  upToDate: string;
   tabs: {
     cleaner: string;
+    analyzer: string;
     activity: string;
     startup: string;
     passport: string;
   };
+  analyzerTitle: string;
+  analyzerSubtitle: string;
+  analyzerScanBtn: string;
+  analyzerUpBtn: string;
+  analyzerPathPlaceholder: string;
+  analyzerEmpty: string;
+  analyzerTopLabel: (count: number, duration: string) => string;
+  passportHealthTitle: string;
+  passportBatteryHealth: (health: number, wear: number) => string;
   activityTitle: string;
   activitySubtitle: string;
   activityRefresh: string;
@@ -104,7 +133,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC никогда не стирает файлы мимо Корзины. Если что-то понадобится вернуть — откройте обычную Корзину и нажмите «Восстановить».",
     aboutBtn: "О программе",
     aboutTitle: "О программе AirPC",
-    aboutSubtitle: "Версия 0.3.0 • Open-Source (MIT)",
+    aboutSubtitle: "Версия 0.4.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC — лёгкая утилита без рекламы и подписок, которая переводит состояние диска на понятный человеку язык и помогает освободить десятки гигабайт без риска сломать систему.",
     aboutGuaranteesTitle: "Почему это безопасно:",
@@ -161,12 +190,44 @@ export const translations: Record<Lang, Translations> = {
       "Не переживайте: файлы НЕ удаляются навсегда. Они попадут в обычную Корзину Windows/macOS, откуда их можно вернуть в любой момент.",
     confirmCancel: "Отмена",
     confirmProceed: "Да, переместить в Корзину",
+    revealBtn: "Показать в папке",
+    installerAgeLabel: "Установщики старше",
+    daysOption: (days) => `${days} дн.`,
+    searchPlaceholder: "Поиск по имени файла...",
+    sortBySize: "По размеру",
+    sortByDate: "По дате",
+    noSearchMatches: "По запросу ничего не найдено.",
+    lifetimeFreedLabel: (size, runs) =>
+      `За всё время освобождено: ${size} (${runs} очист.)`,
+    trashTitle: "Системная Корзина",
+    trashItems: (count) => `${count} объект(ов) в Корзине`,
+    emptyTrashBtn: "Очистить Корзину",
+    emptyingTrashBtn: "Очищаю...",
+    emptyTrashConfirmTitle: "Окончательно очистить Корзину?",
+    emptyTrashConfirmText:
+      "Внимание: файлы внутри системной Корзины будут удалены безвозвратно. Убедитесь, что там не осталось нужных файлов.",
+    emptyTrashProceed: "Очистить навсегда",
+    updateAvailable: (ver) => `Доступна новая версия AirPC v${ver}!`,
+    checkUpdatesBtn: "Проверить обновления",
+    checkingUpdates: "Проверяю...",
+    upToDate: "У вас установлена последняя версия.",
     tabs: {
       cleaner: "Очиститель",
+      analyzer: "Анализ диска",
       activity: "Кто тормозит?",
       startup: "Автозагрузка",
       passport: "Паспорт ПК",
     },
+    analyzerTitle: "Куда пропало место?",
+    analyzerSubtitle:
+      "Выберите диск или папку — AirPC покажет топ-20 самых тяжёлых папок и файлов с визуальной шкалой.",
+    analyzerScanBtn: "Анализировать",
+    analyzerUpBtn: "Вверх",
+    analyzerPathPlaceholder: "Введите путь, например C:\\ или D:\\",
+    analyzerEmpty: "Выберите диск или папку выше, чтобы увидеть, кто занимает больше всего места.",
+    analyzerTopLabel: (count, duration) => `Показано топ-${count} за ${duration}`,
+    passportHealthTitle: "Здоровье накопителей (SSD / HDD)",
+    passportBatteryHealth: (health, wear) => `Здоровье: ${health}% (износ ${wear}%)`,
     activityTitle: "Кто сейчас тормозит и жрёт сеть?",
     activitySubtitle:
       "Топ-5 программ по памяти и процессору, сгруппированных на понятном языке (без сотен дублей svchost).",
@@ -253,7 +314,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC never wipes files permanently. If you ever need something back, just open your OS Recycle Bin / Trash and restore it.",
     aboutBtn: "About",
     aboutTitle: "About AirPC",
-    aboutSubtitle: "Version 0.3.0 • Open-Source (MIT)",
+    aboutSubtitle: "Version 0.4.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC is a lightweight, ad-free utility that translates disk usage into plain language so you can free tens of gigabytes in seconds without risking important files.",
     aboutGuaranteesTitle: "Why it's safe:",
@@ -310,12 +371,44 @@ export const translations: Record<Lang, Translations> = {
       "Don't worry: files are NOT permanently deleted. They will be moved to your OS Recycle Bin / Trash where you can restore them anytime.",
     confirmCancel: "Cancel",
     confirmProceed: "Yes, move to Trash",
+    revealBtn: "Reveal in folder",
+    installerAgeLabel: "Installers older than",
+    daysOption: (days) => `${days}d`,
+    searchPlaceholder: "Filter by filename...",
+    sortBySize: "By size",
+    sortByDate: "By date",
+    noSearchMatches: "No matching items.",
+    lifetimeFreedLabel: (size, runs) =>
+      `Freed all-time: ${size} (${runs} cleanups)`,
+    trashTitle: "OS Recycle Bin / Trash",
+    trashItems: (count) => `${count} item(s) in Trash`,
+    emptyTrashBtn: "Empty Trash",
+    emptyingTrashBtn: "Emptying...",
+    emptyTrashConfirmTitle: "Permanently empty Recycle Bin?",
+    emptyTrashConfirmText:
+      "Warning: files inside the OS Recycle Bin will be permanently deleted. Make sure you don't need anything inside.",
+    emptyTrashProceed: "Empty permanently",
+    updateAvailable: (ver) => `AirPC v${ver} is available!`,
+    checkUpdatesBtn: "Check for updates",
+    checkingUpdates: "Checking...",
+    upToDate: "You are on the latest version.",
     tabs: {
       cleaner: "Cleaner",
+      analyzer: "Disk Analyzer",
       activity: "What's Slow?",
       startup: "Startup",
       passport: "PC Passport",
     },
+    analyzerTitle: "Where did the disk space go?",
+    analyzerSubtitle:
+      "Pick any drive or folder to see the Top 20 heaviest folders and files with visual bars.",
+    analyzerScanBtn: "Analyze",
+    analyzerUpBtn: "Up",
+    analyzerPathPlaceholder: "Enter path, e.g. C:\\ or D:\\",
+    analyzerEmpty: "Select a drive or folder above to find what uses the most space.",
+    analyzerTopLabel: (count, duration) => `Showing top ${count} in ${duration}`,
+    passportHealthTitle: "Drive Health (SSD / HDD)",
+    passportBatteryHealth: (health, wear) => `Health: ${health}% (wear ${wear}%)`,
     activityTitle: "Who is slowing down PC & network?",
     activitySubtitle:
       "Top 5 apps by RAM & CPU, grouped in plain language without hundreds of duplicate system processes.",

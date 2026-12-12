@@ -1,6 +1,6 @@
 [package]
 name = "airpc"
-version = "0.3.0"
+version = "0.4.0"
 description = "AirPC — Human-friendly PC X-ray and safe cache cleaner"
 authors = ["AirPC Contributors"]
 license = "MIT"

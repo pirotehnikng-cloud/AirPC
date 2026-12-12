@@ -3,12 +3,19 @@ mod scanner;
 mod startup;
 
 use diagnostics::{collect_activity, collect_passport, ActivitySnapshot, PcPassport};
-use scanner::{clean_paths, scan_all, CleanResult, ScanResult};
+use scanner::{
+    analyze_directory, clean_paths, empty_trash, get_quick_paths, get_trash_info,
+    reveal_in_folder, scan_all, CleanResult, DirectoryAnalysis, QuickPath, ScanResult, TrashInfo,
+};
 use startup::{list_startup_entries, toggle_startup_entry, StartupEntry};
 
 #[tauri::command]
-async fn scan_storage(include_devtools: bool) -> Result<ScanResult, String> {
-    tauri::async_runtime::spawn_blocking(move || scan_all(include_devtools))
+async fn scan_storage(
+    include_devtools: bool,
+    min_installer_days: Option<u64>,
+) -> Result<ScanResult, String> {
+    let days = min_installer_days.unwrap_or(30);
+    tauri::async_runtime::spawn_blocking(move || scan_all(include_devtools, days))
         .await
         .map_err(|e| format!("Scan task failed: {e}"))
 }
@@ -18,6 +25,41 @@ async fn clean_selected(paths: Vec<String>) -> Result<CleanResult, String> {
     tauri::async_runtime::spawn_blocking(move || clean_paths(paths))
         .await
         .map_err(|e| format!("Clean task failed: {e}"))
+}
+
+#[tauri::command]
+async fn reveal_path(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || reveal_in_folder(&path))
+        .await
+        .map_err(|e| format!("Reveal task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn get_quick_analyzer_paths() -> Result<Vec<QuickPath>, String> {
+    tauri::async_runtime::spawn_blocking(get_quick_paths)
+        .await
+        .map_err(|e| format!("Quick paths failed: {e}"))
+}
+
+#[tauri::command]
+async fn analyze_path(path: String) -> Result<DirectoryAnalysis, String> {
+    tauri::async_runtime::spawn_blocking(move || analyze_directory(&path))
+        .await
+        .map_err(|e| format!("Analyze task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn fetch_trash_info() -> Result<TrashInfo, String> {
+    tauri::async_runtime::spawn_blocking(get_trash_info)
+        .await
+        .map_err(|e| format!("Trash info failed: {e}"))
+}
+
+#[tauri::command]
+async fn empty_os_trash() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(empty_trash)
+        .await
+        .map_err(|e| format!("Empty trash failed: {e}"))?
 }
 
 #[tauri::command]
@@ -54,6 +96,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             scan_storage,
             clean_selected,
+            reveal_path,
+            get_quick_analyzer_paths,
+            analyze_path,
+            fetch_trash_info,
+            empty_os_trash,
             get_system_activity,
             get_startup_entries,
             set_startup_enabled,

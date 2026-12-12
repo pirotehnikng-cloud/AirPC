@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import {
     Activity,
+    ArrowUp,
+    ArrowUpDown,
     BatteryCharging,
     Calendar,
     Check,
@@ -10,7 +13,10 @@
     Code2,
     Copy,
     Cpu,
+    Download,
+    Folder,
     FolderArchive,
+    FolderOpen,
     Globe,
     HardDrive,
     HelpCircle,
@@ -18,8 +24,10 @@
     Laptop,
     MessageSquare,
     Network,
+    PieChart,
     Power,
     RefreshCw,
+    Search,
     ShieldCheck,
     Sparkles,
     Trash2,
@@ -38,25 +46,60 @@
   import type {
     ActiveTab,
     ActivitySnapshot,
+    CleanHistory,
     CleanResult,
+    CleanableItem,
+    DirectoryAnalysis,
     Lang,
     PcPassport,
+    QuickPath,
     ScanResult,
     StartupEntry,
+    TrashInfo,
+    UpdateInfo,
   } from "./lib/types";
+
+  const APP_VERSION = "0.4.0";
+  const HISTORY_KEY = "airpc_clean_history";
+  const AGE_OPTIONS = [7, 30, 90, 365];
 
   let lang = $state<Lang>(detectInitialLang());
   let activeTab = $state<ActiveTab>("cleaner");
 
   // Cleaner state
   let includeDevtools = $state(false);
+  let minInstallerDays = $state(30);
   let isScanning = $state(false);
   let isCleaning = $state(false);
   let scanResult = $state<ScanResult | null>(null);
   let cleanResult = $state<CleanResult | null>(null);
   let selectedIds = $state<Set<string>>(new Set());
   let expandedCategories = $state<Set<string>>(new Set());
+  let searchQueries = $state<Record<string, string>>({});
+  let sortModes = $state<Record<string, "size" | "date">>({});
   let copied = $state(false);
+
+  // Trash state
+  let trashInfo = $state<TrashInfo | null>(null);
+  let isEmptyingTrash = $state(false);
+  let showEmptyTrashModal = $state(false);
+
+  // Lifetime history
+  let cleanHistory = $state<CleanHistory>({
+    totalFreedBytes: 0,
+    totalCleanRuns: 0,
+  });
+
+  // Update checker
+  let updateInfo = $state<UpdateInfo | null>(null);
+  let isCheckingUpdates = $state(false);
+  let updateCheckedOnce = $state(false);
+
+  // Analyzer state
+  let quickPaths = $state<QuickPath[]>([]);
+  let analyzerInput = $state("");
+  let isAnalyzing = $state(false);
+  let analysis = $state<DirectoryAnalysis | null>(null);
 
   // Activity state
   let isLoadingActivity = $state(false);
@@ -80,6 +123,113 @@
 
   const isTauriRuntime = () =>
     typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+  onMount(() => {
+    try {
+      const saved = localStorage.getItem(HISTORY_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<CleanHistory>;
+        cleanHistory = {
+          totalFreedBytes: Number(parsed.totalFreedBytes ?? 0),
+          totalCleanRuns: Number(parsed.totalCleanRuns ?? 0),
+        };
+      }
+    } catch {
+      // Ignore invalid localStorage
+    }
+    loadTrashInfo();
+    checkForUpdates(true);
+  });
+
+  function saveHistory(freedBytes: number) {
+    if (freedBytes <= 0) return;
+    cleanHistory = {
+      totalFreedBytes: cleanHistory.totalFreedBytes + freedBytes,
+      totalCleanRuns: cleanHistory.totalCleanRuns + 1,
+    };
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(cleanHistory));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function isNewerVersion(latest: string, current: string): boolean {
+    const a = latest.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+    const b = current.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const av = a[i] ?? 0;
+      const bv = b[i] ?? 0;
+      if (av > bv) return true;
+      if (av < bv) return false;
+    }
+    return false;
+  }
+
+  async function checkForUpdates(silent = false) {
+    if (!silent) {
+      isCheckingUpdates = true;
+    }
+    try {
+      const res = await fetch(
+        "https://api.github.com/repos/pirotehnikng-cloud/AirPC/releases/latest",
+        { headers: { Accept: "application/vnd.github+json" } }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      const tag = String(data.tag_name ?? "").replace(/^v/i, "");
+      if (!tag) return;
+      updateInfo = {
+        latestVersion: tag,
+        url:
+          data.html_url ||
+          "https://github.com/pirotehnikng-cloud/AirPC/releases/latest",
+        hasUpdate: isNewerVersion(tag, APP_VERSION),
+      };
+      updateCheckedOnce = true;
+    } catch {
+      // Silently ignore offline/network errors
+    } finally {
+      isCheckingUpdates = false;
+    }
+  }
+
+  async function loadTrashInfo() {
+    if (!isTauriRuntime()) return;
+    try {
+      trashInfo = await invoke<TrashInfo>("fetch_trash_info");
+    } catch {
+      // Ignore unsupported platforms
+    }
+  }
+
+  async function confirmEmptyTrash() {
+    showEmptyTrashModal = false;
+    if (!isTauriRuntime()) return;
+    isEmptyingTrash = true;
+    errorMessage = null;
+    try {
+      await invoke("empty_os_trash");
+      await loadTrashInfo();
+    } catch (err) {
+      errorMessage = String(err);
+    } finally {
+      isEmptyingTrash = false;
+    }
+  }
+
+  async function revealInFolder(path: string, event?: MouseEvent) {
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    if (!isTauriRuntime()) return;
+    try {
+      await invoke("reveal_path", { path });
+    } catch (err) {
+      errorMessage = String(err);
+    }
+  }
 
   const selectedBytes = $derived.by(() => {
     if (!scanResult) return 0;
@@ -113,24 +263,91 @@
       .map((cat) => {
         const items = cat.items.filter((i) => selectedIds.has(i.id));
         const bytes = items.reduce((acc, i) => acc + i.sizeBytes, 0);
-        return {
-          id: cat.id,
-          count: items.length,
-          bytes,
-        };
+        return { id: cat.id, count: items.length, bytes };
       })
       .filter((c) => c.count > 0);
   });
 
+  function getFilteredSortedItems(catId: string, items: CleanableItem[]): CleanableItem[] {
+    const q = (searchQueries[catId] ?? "").trim().toLowerCase();
+    const filtered = q
+      ? items.filter(
+          (i) =>
+            i.name.toLowerCase().includes(q) || i.path.toLowerCase().includes(q)
+        )
+      : [...items];
+    const mode = sortModes[catId] ?? "size";
+    filtered.sort((a, b) => {
+      if (mode === "date") {
+        return (b.modifiedAtMs ?? 0) - (a.modifiedAtMs ?? 0);
+      }
+      return b.sizeBytes - a.sizeBytes;
+    });
+    return filtered;
+  }
+
+  function toggleSortMode(catId: string) {
+    const cur = sortModes[catId] ?? "size";
+    sortModes = { ...sortModes, [catId]: cur === "size" ? "date" : "size" };
+  }
+
   function switchTab(tab: ActiveTab) {
     activeTab = tab;
     errorMessage = null;
-    if (tab === "activity" && !activity && !isLoadingActivity) {
+    if (tab === "analyzer" && quickPaths.length === 0) {
+      loadQuickPaths();
+    } else if (tab === "activity" && !activity && !isLoadingActivity) {
       loadActivity();
     } else if (tab === "startup" && !startupEntries && !isLoadingStartup) {
       loadStartup();
     } else if (tab === "passport" && !passport && !isLoadingPassport) {
       loadPassport();
+    }
+  }
+
+  async function loadQuickPaths() {
+    if (isTauriRuntime()) {
+      try {
+        quickPaths = await invoke<QuickPath[]>("get_quick_analyzer_paths");
+      } catch {
+        quickPaths = [];
+      }
+    } else {
+      quickPaths = [
+        { label: "Home", path: "C:\\Users\\Demo" },
+        { label: "Downloads", path: "C:\\Users\\Demo\\Downloads" },
+        { label: "C:\\", path: "C:\\" },
+      ];
+    }
+  }
+
+  async function analyzePath(targetPath: string) {
+    const clean = targetPath.trim();
+    if (!clean) return;
+    analyzerInput = clean;
+    isAnalyzing = true;
+    errorMessage = null;
+    try {
+      if (isTauriRuntime()) {
+        analysis = await invoke<DirectoryAnalysis>("analyze_path", { path: clean });
+      } else {
+        await new Promise((r) => setTimeout(r, 300));
+        analysis = {
+          currentPath: clean,
+          parentPath: "C:\\",
+          totalBytes: 120_000_000_000,
+          durationMs: 420,
+          entries: [
+            { name: "Downloads", path: `${clean}\\Downloads`, sizeBytes: 64_000_000_000, fileCount: 412, isDir: true, modifiedAtMs: Date.now() - 86_400_000 },
+            { name: "Projects", path: `${clean}\\Projects`, sizeBytes: 38_000_000_000, fileCount: 54000, isDir: true, modifiedAtMs: Date.now() - 5 * 86_400_000 },
+            { name: "Videos", path: `${clean}\\Videos`, sizeBytes: 18_000_000_000, fileCount: 19, isDir: true, modifiedAtMs: Date.now() - 25 * 86_400_000 },
+          ],
+        };
+      }
+    } catch (err) {
+      errorMessage = String(err);
+    } finally {
+      isAnalyzing = false;
     }
   }
 
@@ -246,15 +463,6 @@
             isDir: true,
             modifiedAtMs: now - 63 * day,
           },
-          {
-            id: "devtools:nm",
-            name: "Projects\\landing\\node_modules",
-            path: "C:\\Users\\Demo\\Projects\\landing\\node_modules",
-            sizeBytes: 1_500_000_000,
-            fileCount: 28100,
-            isDir: true,
-            modifiedAtMs: now - 110 * day,
-          },
         ],
       });
     }
@@ -273,10 +481,11 @@
         isDemoMode = false;
         result = await invoke<ScanResult>("scan_storage", {
           includeDevtools,
+          minInstallerDays,
         });
       } else {
         isDemoMode = true;
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => setTimeout(r, 350));
         result = buildDemoScan(includeDevtools);
       }
 
@@ -288,6 +497,7 @@
         }
       }
       selectedIds = nextSelected;
+      await loadTrashInfo();
     } catch (err) {
       errorMessage = String(err);
     } finally {
@@ -311,16 +521,18 @@
           paths: selectedPaths,
         });
       } else {
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => setTimeout(r, 350));
         result = {
           freedBytes: selectedBytes,
           deletedCount: selectedPaths.length,
           skippedPaths: [],
-          durationMs: 1200,
+          durationMs: 1100,
         };
       }
       cleanResult = result;
+      saveHistory(result.freedBytes);
       await refreshAfterClean();
+      await loadTrashInfo();
     } catch (err) {
       errorMessage = String(err);
     } finally {
@@ -346,6 +558,7 @@
     }
     const res = await invoke<ScanResult>("scan_storage", {
       includeDevtools,
+      minInstallerDays,
     });
     scanResult = res;
     selectedIds = new Set();
@@ -360,7 +573,7 @@
         activity = await invoke<ActivitySnapshot>("get_system_activity");
       } else {
         isDemoMode = true;
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 250));
         activity = {
           globalCpuPercent: 18.4,
           totalMemoryBytes: 34_359_738_368,
@@ -368,16 +581,10 @@
           topMemory: [
             { name: "Google Chrome", rawName: "chrome", processCount: 14, memoryBytes: 3_420_000_000, cpuPercent: 6.2 },
             { name: "Visual Studio Code", rawName: "code", processCount: 8, memoryBytes: 1_950_000_000, cpuPercent: 3.1 },
-            { name: "Windows System Services", rawName: "svchost", processCount: 64, memoryBytes: 1_410_000_000, cpuPercent: 1.4 },
-            { name: "Telegram Desktop", rawName: "telegram", processCount: 1, memoryBytes: 680_000_000, cpuPercent: 0.5 },
-            { name: "Discord", rawName: "discord", processCount: 5, memoryBytes: 540_000_000, cpuPercent: 1.1 },
           ],
           topCpu: [
             { name: "Google Chrome", rawName: "chrome", processCount: 14, memoryBytes: 3_420_000_000, cpuPercent: 6.2 },
             { name: "Visual Studio Code", rawName: "code", processCount: 8, memoryBytes: 1_950_000_000, cpuPercent: 3.1 },
-            { name: "Windows System Services", rawName: "svchost", processCount: 64, memoryBytes: 1_410_000_000, cpuPercent: 1.4 },
-            { name: "Discord", rawName: "discord", processCount: 5, memoryBytes: 540_000_000, cpuPercent: 1.1 },
-            { name: "Telegram Desktop", rawName: "telegram", processCount: 1, memoryBytes: 680_000_000, cpuPercent: 0.5 },
           ],
           networks: [
             { name: "Wi-Fi", rxBytesPerSec: 124_000, txBytesPerSec: 28_000, totalRxBytes: 4_800_000_000, totalTxBytes: 910_000_000 },
@@ -400,11 +607,10 @@
         startupEntries = await invoke<StartupEntry[]>("get_startup_entries");
       } else {
         isDemoMode = true;
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 200));
         startupEntries = [
-          { id: "reg:Telegram", name: "Telegram Desktop", command: "\"C:\\Users\\Demo\\AppData\\Roaming\\Telegram Desktop\\Telegram.exe\" -autostart", source: "Registry (HKCU\\Run)", enabled: true },
-          { id: "reg:Discord", name: "Discord", command: "\"C:\\Users\\Demo\\AppData\\Local\\Discord\\Update.exe\" --processStart Discord.exe", source: "Registry (HKCU\\Run)", enabled: true },
-          { id: "reg:Steam", name: "Steam", command: "\"C:\\Program Files (x86)\\Steam\\steam.exe\" -silent", source: "Registry (Paused by AirPC)", enabled: false },
+          { id: "reg:Telegram", name: "Telegram Desktop", command: "\"Telegram.exe\" -autostart", source: "Registry (HKCU\\Run)", enabled: true },
+          { id: "reg:Steam", name: "Steam", command: "\"steam.exe\" -silent", source: "Registry (Paused by AirPC)", enabled: false },
         ];
       }
     } catch (err) {
@@ -441,14 +647,14 @@
         passport = await invoke<PcPassport>("get_pc_passport");
       } else {
         isDemoMode = true;
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 200));
         passport = {
           hostName: "DEMO-PC",
           osName: "Windows",
           osVersion: "11 Pro (24H2)",
           kernelVersion: "26100",
           uptimeSeconds: 18420,
-          cpuBrand: "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
+          cpuBrand: "AMD Ryzen 7 7840HS",
           physicalCores: 8,
           logicalCores: 16,
           totalMemoryBytes: 34_359_738_368,
@@ -456,7 +662,10 @@
           disks: [
             { name: "System", mountPoint: "C:\\", fileSystem: "NTFS", kind: "SSD", totalBytes: 512_000_000_000, availableBytes: 142_000_000_000, isRemovable: false },
           ],
-          battery: { chargePercent: 84, status: "AC / Charging", healthPercent: null },
+          physicalDisks: [
+            { name: "Samsung SSD 990 PRO 1TB", mediaType: "SSD", healthStatus: "Healthy" },
+          ],
+          battery: { chargePercent: 84, status: "AC / Charging", healthPercent: 92, wearPercent: 8 },
         };
       }
     } catch (err) {
@@ -516,7 +725,7 @@
         copied = false;
       }, 2000);
     } catch {
-      // Ignore clipboard failures in restricted contexts
+      // Ignore clipboard failures
     }
   }
 
@@ -554,15 +763,25 @@
             <span
               class="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300"
             >
-              v0.3.0
+              v{APP_VERSION}
             </span>
+            {#if updateInfo?.hasUpdate}
+              <a
+                href={updateInfo.url}
+                target="_blank"
+                rel="noreferrer"
+                class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+              >
+                <Download class="h-3 w-3" />
+                <span>v{updateInfo.latestVersion}</span>
+              </a>
+            {/if}
           </div>
           <p class="text-xs text-slate-400">{t.tagline}</p>
         </div>
       </div>
 
       <div class="flex items-center gap-2.5">
-        <!-- Safety Pill with Hover Tooltip -->
         <div class="group/safety relative hidden md:block">
           <div
             class="flex cursor-help items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300"
@@ -577,7 +796,6 @@
           </div>
         </div>
 
-        <!-- About Button -->
         <button
           type="button"
           onclick={() => (showAboutModal = true)}
@@ -587,7 +805,6 @@
           <span>{t.aboutBtn}</span>
         </button>
 
-        <!-- RU / EN Switcher -->
         <div
           class="flex rounded-lg border border-slate-700/80 bg-slate-900 p-0.5 text-xs font-semibold"
           role="group"
@@ -617,65 +834,37 @@
 
     <!-- Navigation Tabs -->
     <div class="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-6 pb-2.5">
-      <button
-        type="button"
-        onclick={() => switchTab("cleaner")}
-        class="inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition {activeTab === 'cleaner'
-          ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/40'
-          : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}"
-      >
-        <Trash2 class="h-3.5 w-3.5" />
-        <span>{t.tabs.cleaner}</span>
-      </button>
-
-      <button
-        type="button"
-        onclick={() => switchTab("activity")}
-        class="inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition {activeTab === 'activity'
-          ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/40'
-          : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}"
-      >
-        <Activity class="h-3.5 w-3.5" />
-        <span>{t.tabs.activity}</span>
-      </button>
-
-      <button
-        type="button"
-        onclick={() => switchTab("startup")}
-        class="inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition {activeTab === 'startup'
-          ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/40'
-          : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}"
-      >
-        <Power class="h-3.5 w-3.5" />
-        <span>{t.tabs.startup}</span>
-      </button>
-
-      <button
-        type="button"
-        onclick={() => switchTab("passport")}
-        class="inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition {activeTab === 'passport'
-          ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/40'
-          : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}"
-      >
-        <Laptop class="h-3.5 w-3.5" />
-        <span>{t.tabs.passport}</span>
-      </button>
+      {#each [
+        { id: "cleaner", icon: Trash2, label: t.tabs.cleaner },
+        { id: "analyzer", icon: PieChart, label: t.tabs.analyzer },
+        { id: "activity", icon: Activity, label: t.tabs.activity },
+        { id: "startup", icon: Power, label: t.tabs.startup },
+        { id: "passport", icon: Laptop, label: t.tabs.passport },
+      ] as tab (tab.id)}
+        {@const TabIcon = tab.icon}
+        <button
+          type="button"
+          onclick={() => switchTab(tab.id as ActiveTab)}
+          class="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition {activeTab === tab.id
+            ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/40'
+            : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}"
+        >
+          <TabIcon class="h-3.5 w-3.5" />
+          <span>{tab.label}</span>
+        </button>
+      {/each}
     </div>
   </header>
 
   <main class="mx-auto max-w-5xl space-y-6 px-6 py-6">
     {#if isDemoMode}
-      <div
-        class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
-      >
+      <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
         {t.demoBadge}
       </div>
     {/if}
 
     {#if errorMessage}
-      <div
-        class="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200"
-      >
+      <div class="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
         <strong class="font-semibold">{t.errorTitle}:</strong>
         {errorMessage}
       </div>
@@ -683,10 +872,22 @@
 
     <!-- TAB 1: CLEANER -->
     {#if activeTab === "cleaner"}
+      {#if cleanHistory.totalFreedBytes > 0}
+        <div class="flex items-center justify-between rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200">
+          <div class="flex items-center gap-2">
+            <Sparkles class="h-3.5 w-3.5 text-emerald-400" />
+            <span class="font-semibold">
+              {t.lifetimeFreedLabel(
+                formatBytes(cleanHistory.totalFreedBytes, lang),
+                cleanHistory.totalCleanRuns
+              )}
+            </span>
+          </div>
+        </div>
+      {/if}
+
       {#if cleanResult}
-        <section
-          class="rounded-2xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 via-slate-900 to-sky-500/10 p-6 shadow-lg"
-        >
+        <section class="rounded-2xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 via-slate-900 to-sky-500/10 p-6 shadow-lg">
           <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div class="space-y-1">
               <div class="flex items-center gap-2 text-emerald-300">
@@ -699,13 +900,9 @@
                 </h2>
               </div>
               <p class="text-sm text-slate-300">
-                {t.freedBannerSub(
-                  cleanResult.deletedCount,
-                  cleanResult.skippedPaths.length
-                )}
+                {t.freedBannerSub(cleanResult.deletedCount, cleanResult.skippedPaths.length)}
               </p>
             </div>
-
             <button
               type="button"
               onclick={copyReport}
@@ -723,32 +920,24 @@
         </section>
       {/if}
 
-      <section
-        class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-sm"
-      >
+      <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-sm">
         <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div class="grid grid-cols-2 gap-4 sm:flex sm:items-center sm:gap-8">
             <div>
-              <p class="text-xs font-medium text-slate-400">
-                {t.foundTotalLabel}
-              </p>
+              <p class="text-xs font-medium text-slate-400">{t.foundTotalLabel}</p>
               <p class="mt-0.5 text-2xl font-bold text-white">
                 {scanResult ? formatBytes(scanResult.totalBytes, lang) : "—"}
               </p>
             </div>
             <div>
-              <p class="text-xs font-medium text-slate-400">
-                {t.selectedToFreeLabel}
-              </p>
+              <p class="text-xs font-medium text-slate-400">{t.selectedToFreeLabel}</p>
               <p class="mt-0.5 text-2xl font-bold text-sky-400">
                 {scanResult ? formatBytes(selectedBytes, lang) : "—"}
               </p>
             </div>
             {#if scanResult}
               <div>
-                <p class="text-xs font-medium text-slate-400">
-                  {t.scanTimeLabel}
-                </p>
+                <p class="text-xs font-medium text-slate-400">{t.scanTimeLabel}</p>
                 <p class="mt-0.5 text-lg font-semibold text-slate-200">
                   {formatDuration(scanResult.scanDurationMs, lang)}
                 </p>
@@ -761,16 +950,10 @@
               type="button"
               onclick={runScan}
               disabled={isScanning || isCleaning}
-              class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+              class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-sky-400 disabled:opacity-50"
             >
               <RefreshCw class="h-4 w-4 {isScanning ? 'animate-spin' : ''}" />
-              <span>
-                {isScanning
-                  ? t.scanningBtn
-                  : scanResult
-                    ? t.rescanBtn
-                    : t.scanBtn}
-              </span>
+              <span>{isScanning ? t.scanningBtn : scanResult ? t.rescanBtn : t.scanBtn}</span>
             </button>
 
             {#if scanResult && selectedPaths.length > 0}
@@ -778,22 +961,18 @@
                 type="button"
                 onclick={() => (showConfirmModal = true)}
                 disabled={isCleaning || isScanning}
-                class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-emerald-400 disabled:opacity-50"
               >
                 <Trash2 class="h-4 w-4" />
                 <span>
-                  {isCleaning
-                    ? t.cleaningBtn
-                    : `${t.cleanBtn} (${formatBytes(selectedBytes, lang)})`}
+                  {isCleaning ? t.cleaningBtn : `${t.cleanBtn} (${formatBytes(selectedBytes, lang)})`}
                 </span>
               </button>
             {/if}
           </div>
         </div>
 
-        <div
-          class="mt-4 flex items-center justify-between gap-3 border-t border-slate-800/80 pt-3.5"
-        >
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-3.5">
           <div class="flex items-center gap-2">
             <label class="flex cursor-pointer items-center gap-2.5 text-sm">
               <input
@@ -802,58 +981,83 @@
                 class="h-4 w-4 rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500"
               />
               <span class="font-medium text-slate-200">{t.devToggleLabel}</span>
-              <span class="hidden text-xs text-slate-400 sm:inline">
-                — {t.devToggleHint}
-              </span>
+              <span class="hidden text-xs text-slate-400 sm:inline">— {t.devToggleHint}</span>
             </label>
-
             <div class="group/dev relative">
               <HelpCircle class="h-4 w-4 cursor-help text-slate-500 hover:text-sky-400" />
-              <div
-                class="pointer-events-none absolute bottom-full left-0 z-40 mb-2 w-72 rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs leading-relaxed text-slate-200 opacity-0 shadow-xl transition-opacity duration-150 group-hover/dev:opacity-100"
-              >
+              <div class="pointer-events-none absolute bottom-full left-0 z-40 mb-2 w-72 rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs leading-relaxed text-slate-200 opacity-0 shadow-xl transition-opacity group-hover/dev:opacity-100">
                 {t.devTooltip}
               </div>
+            </div>
+          </div>
+
+          <!-- Installer Age Selector -->
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-slate-400">{t.installerAgeLabel}:</span>
+            <div class="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+              {#each AGE_OPTIONS as days}
+                <button
+                  type="button"
+                  onclick={() => {
+                    minInstallerDays = days;
+                    if (scanResult) runScan();
+                  }}
+                  class="cursor-pointer rounded-md px-2 py-1 font-medium transition {minInstallerDays === days
+                    ? 'bg-sky-500 text-slate-950'
+                    : 'text-slate-400 hover:text-slate-200'}"
+                >
+                  {t.daysOption(days)}
+                </button>
+              {/each}
             </div>
           </div>
         </div>
       </section>
 
+      <!-- OS Trash Card -->
+      {#if trashInfo && trashInfo.supported && (trashInfo.itemCount > 0 || trashInfo.sizeBytes > 0)}
+        <section class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 px-5 py-3.5">
+          <div class="flex items-center gap-3">
+            <Trash2 class="h-5 w-5 text-amber-400" />
+            <div>
+              <p class="text-sm font-semibold text-white">{t.trashTitle}</p>
+              <p class="text-xs text-slate-400">
+                {t.trashItems(trashInfo.itemCount)} • {formatBytes(trashInfo.sizeBytes, lang)}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onclick={() => (showEmptyTrashModal = true)}
+            disabled={isEmptyingTrash}
+            class="cursor-pointer rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25 disabled:opacity-50"
+          >
+            {isEmptyingTrash ? t.emptyingTrashBtn : t.emptyTrashBtn}
+          </button>
+        </section>
+      {/if}
+
       {#if !scanResult && !isScanning}
-        <section
-          class="rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 p-10 text-center"
-        >
+        <section class="rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 p-10 text-center">
           <HardDrive class="mx-auto h-10 w-10 text-sky-400" />
           <h2 class="mt-3 text-lg font-semibold text-white">{t.welcomeTitle}</h2>
-          <p class="mx-auto mt-1.5 max-w-xl text-sm text-slate-400">
-            {t.welcomeText}
-          </p>
+          <p class="mx-auto mt-1.5 max-w-xl text-sm text-slate-400">{t.welcomeText}</p>
         </section>
       {/if}
 
       {#if scanResult}
         <section class="space-y-3">
           {#each scanResult.categories as cat (cat.id)}
-            {@const copy = t.categories[cat.id] ?? {
-              title: cat.id,
-              description: "",
-              safetyNote: "",
-              tooltipDetail: "",
-            }}
+            {@const copy = t.categories[cat.id] ?? { title: cat.id, description: "", safetyNote: "", tooltipDetail: "" }}
             {@const Icon = categoryIcon(cat.id)}
             {@const isExpanded = expandedCategories.has(cat.id)}
-            {@const checkedCount = cat.items.filter((i) =>
-              selectedIds.has(i.id)
-            ).length}
-            {@const allChecked =
-              cat.items.length > 0 && checkedCount === cat.items.length}
-            {@const catSelectedBytes = cat.items
-              .filter((i) => selectedIds.has(i.id))
-              .reduce((acc, i) => acc + i.sizeBytes, 0)}
+            {@const checkedCount = cat.items.filter((i) => selectedIds.has(i.id)).length}
+            {@const allChecked = cat.items.length > 0 && checkedCount === cat.items.length}
+            {@const catSelectedBytes = cat.items.filter((i) => selectedIds.has(i.id)).reduce((acc, i) => acc + i.sizeBytes, 0)}
+            {@const visibleItems = getFilteredSortedItems(cat.id, cat.items)}
+            {@const sortMode = sortModes[cat.id] ?? "size"}
 
-            <div
-              class="rounded-2xl border border-slate-800 bg-slate-900/70 transition hover:border-slate-700"
-            >
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 transition hover:border-slate-700">
               <div class="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
                 <div class="flex items-start gap-3.5">
                   <input
@@ -863,34 +1067,21 @@
                     disabled={cat.items.length === 0}
                     onchange={() => toggleCategorySelection(cat.id)}
                     aria-label={copy.title}
-                    class="mt-1 h-4 w-4 cursor-pointer rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-40"
+                    class="mt-1 h-4 w-4 cursor-pointer rounded border-slate-600 bg-slate-800 text-sky-500 disabled:opacity-40"
                   />
-
-                  <div
-                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-sky-400"
-                  >
+                  <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-sky-400">
                     <Icon class="h-5 w-5" />
                   </div>
-
                   <div class="space-y-1">
                     <div class="flex flex-wrap items-center gap-2">
-                      <h3 class="text-base font-semibold text-white">
-                        {copy.title}
-                      </h3>
-                      <span
-                        class="rounded-md bg-slate-800 px-2 py-0.5 text-xs text-slate-300"
-                      >
+                      <h3 class="text-base font-semibold text-white">{copy.title}</h3>
+                      <span class="rounded-md bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
                         {t.itemsFound(cat.items.length)}
                       </span>
-
                       {#if copy.tooltipDetail}
                         <div class="group/cat relative">
-                          <HelpCircle
-                            class="h-4 w-4 cursor-help text-slate-500 transition hover:text-sky-400"
-                          />
-                          <div
-                            class="pointer-events-none absolute bottom-full left-0 z-40 mb-2 w-72 rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs leading-relaxed text-slate-200 opacity-0 shadow-xl transition-opacity duration-150 group-hover/cat:opacity-100"
-                          >
+                          <HelpCircle class="h-4 w-4 cursor-help text-slate-500 hover:text-sky-400" />
+                          <div class="pointer-events-none absolute bottom-full left-0 z-40 mb-2 w-72 rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs leading-relaxed text-slate-200 opacity-0 shadow-xl transition-opacity group-hover/cat:opacity-100">
                             {copy.tooltipDetail}
                           </div>
                         </div>
@@ -903,21 +1094,16 @@
 
                 <div class="flex items-center justify-between gap-4 sm:justify-end">
                   <div class="text-right">
-                    <p class="text-lg font-bold text-white">
-                      {formatBytes(cat.totalBytes, lang)}
-                    </p>
+                    <p class="text-lg font-bold text-white">{formatBytes(cat.totalBytes, lang)}</p>
                     {#if cat.items.length > 0 && catSelectedBytes !== cat.totalBytes}
-                      <p class="text-xs text-sky-400">
-                        {formatBytes(catSelectedBytes, lang)}
-                      </p>
+                      <p class="text-xs text-sky-400">{formatBytes(catSelectedBytes, lang)}</p>
                     {/if}
                   </div>
-
                   {#if cat.items.length > 0}
                     <button
                       type="button"
                       onclick={() => toggleExpand(cat.id)}
-                      class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+                      class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
                     >
                       {#if isExpanded}
                         <ChevronDown class="h-3.5 w-3.5" />
@@ -932,23 +1118,46 @@
               </div>
 
               {#if cat.items.length === 0}
-                <div
-                  class="border-t border-slate-800/70 px-5 py-2.5 text-xs text-slate-500"
-                >
+                <div class="border-t border-slate-800/70 px-5 py-2.5 text-xs text-slate-500">
                   {t.emptyCategory}
                 </div>
               {:else if isExpanded}
-                <div
-                  class="divide-y divide-slate-800/60 border-t border-slate-800/80 bg-slate-950/50"
-                >
-                  {#each cat.items as item (item.id)}
+                <!-- Search & Sort toolbar -->
+                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 bg-slate-900/50 px-5 py-2.5">
+                  <div class="relative flex-1 min-w-[200px]">
+                    <Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                    <input
+                      type="text"
+                      value={searchQueries[cat.id] ?? ""}
+                      oninput={(e) => {
+                        searchQueries = { ...searchQueries, [cat.id]: (e.currentTarget as HTMLInputElement).value };
+                      }}
+                      placeholder={t.searchPlaceholder}
+                      class="w-full rounded-lg border border-slate-800 bg-slate-950 py-1.5 pl-8 pr-3 text-xs text-slate-200 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onclick={() => toggleSortMode(cat.id)}
+                    class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    <ArrowUpDown class="h-3.5 w-3.5 text-sky-400" />
+                    <span>{sortMode === "size" ? t.sortBySize : t.sortByDate}</span>
+                  </button>
+                </div>
+
+                <div class="divide-y divide-slate-800/60 border-t border-slate-800/80 bg-slate-950/50">
+                  {#if visibleItems.length === 0}
+                    <div class="px-5 py-4 text-center text-xs text-slate-500">
+                      {t.noSearchMatches}
+                    </div>
+                  {/if}
+                  {#each visibleItems as item (item.id)}
                     {@const shortDate = formatDateShort(item.modifiedAtMs, lang)}
                     {@const relAge = formatRelativeAge(item.modifiedAtMs, lang)}
                     {@const fullDate = formatDateTime(item.modifiedAtMs, lang)}
 
-                    <label
-                      class="group/item relative flex cursor-pointer items-center justify-between gap-4 px-5 py-2.5 transition hover:bg-slate-900/80"
-                    >
+                    <label class="group/item relative flex cursor-pointer items-center justify-between gap-4 px-5 py-2.5 transition hover:bg-slate-900/80">
                       <div class="flex min-w-0 items-center gap-3">
                         <input
                           type="checkbox"
@@ -958,13 +1167,9 @@
                         />
                         <div class="min-w-0">
                           <div class="flex flex-wrap items-center gap-2">
-                            <p class="truncate text-sm font-medium text-slate-200">
-                              {item.name}
-                            </p>
+                            <p class="truncate text-sm font-medium text-slate-200">{item.name}</p>
                             {#if item.modifiedAtMs}
-                              <span
-                                class="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-slate-900/90 px-1.5 py-0.5 text-[11px] text-slate-400"
-                              >
+                              <span class="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-slate-900/90 px-1.5 py-0.5 text-[11px] text-slate-400">
                                 <Calendar class="h-3 w-3 text-slate-500" />
                                 <span>{shortDate}</span>
                                 {#if relAge}
@@ -973,28 +1178,28 @@
                               </span>
                             {/if}
                           </div>
-                          <p class="truncate text-xs text-slate-500">
-                            {item.path}
-                          </p>
+                          <p class="truncate text-xs text-slate-500">{item.path}</p>
                         </div>
                       </div>
 
-                      <div class="shrink-0 text-right">
-                        <p class="text-sm font-semibold text-slate-200">
-                          {formatBytes(item.sizeBytes, lang)}
-                        </p>
-                        <p class="text-[11px] text-slate-500">
-                          {t.filesCount(item.fileCount)}
-                        </p>
+                      <div class="flex shrink-0 items-center gap-3">
+                        <button
+                          type="button"
+                          title={t.revealBtn}
+                          onclick={(e) => revealInFolder(item.path, e)}
+                          class="cursor-pointer rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 transition hover:border-sky-500/40 hover:text-sky-300"
+                        >
+                          <FolderOpen class="h-3.5 w-3.5" />
+                        </button>
+                        <div class="text-right">
+                          <p class="text-sm font-semibold text-slate-200">{formatBytes(item.sizeBytes, lang)}</p>
+                          <p class="text-[11px] text-slate-500">{t.filesCount(item.fileCount)}</p>
+                        </div>
                       </div>
 
-                      <div
-                        class="pointer-events-none absolute bottom-full left-12 z-40 mb-1.5 hidden w-96 max-w-[calc(100%-3rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-3.5 text-xs shadow-2xl backdrop-blur group-hover/item:block"
-                      >
+                      <div class="pointer-events-none absolute bottom-full left-12 z-40 mb-1.5 hidden w-96 max-w-[calc(100%-3rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-3.5 text-xs shadow-2xl backdrop-blur group-hover/item:block">
                         <p class="font-semibold text-white">{item.name}</p>
-                        <p class="mt-1 break-all font-mono text-[11px] text-slate-400">
-                          {item.path}
-                        </p>
+                        <p class="mt-1 break-all font-mono text-[11px] text-slate-400">{item.path}</p>
                         <div class="mt-2 grid grid-cols-2 gap-2 border-t border-slate-800 pt-2 text-[11px]">
                           <div>
                             <span class="text-slate-400">{t.modifiedLabel}:</span>
@@ -1002,9 +1207,7 @@
                           </div>
                           <div>
                             <span class="text-slate-400">{t.typeLabel}:</span>
-                            <span class="ml-1 font-medium text-slate-200">
-                              {item.isDir ? t.typeFolder : t.typeFile}
-                            </span>
+                            <span class="ml-1 font-medium text-slate-200">{item.isDir ? t.typeFolder : t.typeFile}</span>
                           </div>
                         </div>
                         <p class="mt-2 flex items-center gap-1.5 text-[11px] text-emerald-300">
@@ -1021,7 +1224,121 @@
         </section>
       {/if}
 
-    <!-- TAB 2: WHAT'S SLOW? (ACTIVITY) -->
+    <!-- TAB 2: DISK ANALYZER -->
+    {:else if activeTab === "analyzer"}
+      <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
+        <div>
+          <h2 class="text-lg font-bold text-white">{t.analyzerTitle}</h2>
+          <p class="mt-0.5 text-xs text-slate-400">{t.analyzerSubtitle}</p>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          {#each quickPaths as qp}
+            <button
+              type="button"
+              onclick={() => analyzePath(qp.path)}
+              class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500/40 hover:text-sky-300"
+            >
+              <HardDrive class="h-3.5 w-3.5" />
+              <span>{qp.label}</span>
+            </button>
+          {/each}
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          {#if analysis?.parentPath}
+            <button
+              type="button"
+              onclick={() => analyzePath(analysis!.parentPath!)}
+              disabled={isAnalyzing}
+              class="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              <ArrowUp class="h-3.5 w-3.5" />
+              <span>{t.analyzerUpBtn}</span>
+            </button>
+          {/if}
+          <input
+            type="text"
+            bind:value={analyzerInput}
+            placeholder={t.analyzerPathPlaceholder}
+            onkeydown={(e) => {
+              if (e.key === "Enter") analyzePath(analyzerInput);
+            }}
+            class="min-w-[240px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            onclick={() => analyzePath(analyzerInput)}
+            disabled={isAnalyzing || !analyzerInput.trim()}
+            class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+          >
+            <RefreshCw class="h-3.5 w-3.5 {isAnalyzing ? 'animate-spin' : ''}" />
+            <span>{t.analyzerScanBtn}</span>
+          </button>
+        </div>
+      </section>
+
+      {#if !analysis && !isAnalyzing}
+        <section class="rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 p-10 text-center text-sm text-slate-400">
+          {t.analyzerEmpty}
+        </section>
+      {:else if analysis}
+        <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span class="font-mono text-slate-200">{analysis.currentPath}</span>
+            <span>{t.analyzerTopLabel(analysis.entries.length, formatDuration(analysis.durationMs, lang))}</span>
+          </div>
+
+          <div class="space-y-2.5">
+            {#each analysis.entries as entry (entry.path)}
+              {@const pct = analysis.totalBytes > 0 ? Math.max(2, Math.round((entry.sizeBytes / analysis.totalBytes) * 100)) : 0}
+              <div class="rounded-xl border border-slate-800/80 bg-slate-950/50 p-3">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="flex min-w-0 items-center gap-2.5">
+                    {#if entry.isDir}
+                      <button
+                        type="button"
+                        onclick={() => analyzePath(entry.path)}
+                        class="flex min-w-0 cursor-pointer items-center gap-2 text-left text-sm font-semibold text-sky-300 hover:underline"
+                      >
+                        <Folder class="h-4 w-4 shrink-0 text-sky-400" />
+                        <span class="truncate">{entry.name}</span>
+                      </button>
+                    {:else}
+                      <span class="truncate text-sm font-medium text-white">{entry.name}</span>
+                    {/if}
+                    {#if entry.modifiedAtMs}
+                      <span class="hidden rounded bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-500 sm:inline">
+                        {formatDateShort(entry.modifiedAtMs, lang)}
+                      </span>
+                    {/if}
+                  </div>
+
+                  <div class="flex shrink-0 items-center gap-3">
+                    <button
+                      type="button"
+                      title={t.revealBtn}
+                      onclick={(e) => revealInFolder(entry.path, e)}
+                      class="cursor-pointer rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:border-sky-500/40 hover:text-sky-300"
+                    >
+                      <FolderOpen class="h-3.5 w-3.5" />
+                    </button>
+                    <div class="text-right">
+                      <p class="text-sm font-bold text-white">{formatBytes(entry.sizeBytes, lang)}</p>
+                      <p class="text-[11px] text-slate-500">{pct}%</p>
+                    </div>
+                  </div>
+                </div>
+                <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div class="h-full rounded-full bg-sky-500" style="width: {pct}%"></div>
+                </div>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+    <!-- TAB 3: WHAT'S SLOW? (ACTIVITY) -->
     {:else if activeTab === "activity"}
       <section class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:flex-row sm:items-center">
         <div>
@@ -1032,7 +1349,7 @@
           type="button"
           onclick={loadActivity}
           disabled={isLoadingActivity}
-          class="inline-flex cursor-pointer items-center gap-2 self-start rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+          class="inline-flex cursor-pointer items-center gap-2 self-start rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
         >
           <RefreshCw class="h-3.5 w-3.5 {isLoadingActivity ? 'animate-spin' : ''}" />
           <span>{t.activityRefresh}</span>
@@ -1049,14 +1366,11 @@
           </div>
           <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
             <p class="text-xs text-slate-400">{t.activityCpuLabel}</p>
-            <p class="mt-1 text-xl font-bold text-sky-400">
-              {activity.globalCpuPercent.toFixed(1)}%
-            </p>
+            <p class="mt-1 text-xl font-bold text-sky-400">{activity.globalCpuPercent.toFixed(1)}%</p>
           </div>
         </div>
 
         <div class="grid gap-4 lg:grid-cols-2">
-          <!-- Top 5 RAM -->
           <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
             <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
               <Cpu class="h-4 w-4 text-sky-400" />
@@ -1075,7 +1389,6 @@
             </div>
           </section>
 
-          <!-- Top 5 CPU -->
           <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
             <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
               <Activity class="h-4 w-4 text-emerald-400" />
@@ -1095,7 +1408,6 @@
           </section>
         </div>
 
-        <!-- Network Interfaces -->
         <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
           <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
             <Network class="h-4 w-4 text-sky-400" />
@@ -1119,7 +1431,7 @@
         </section>
       {/if}
 
-    <!-- TAB 3: STARTUP AUDITOR -->
+    <!-- TAB 4: STARTUP AUDITOR -->
     {:else if activeTab === "startup"}
       <section class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:flex-row sm:items-center">
         <div>
@@ -1131,7 +1443,7 @@
           type="button"
           onclick={loadStartup}
           disabled={isLoadingStartup}
-          class="inline-flex cursor-pointer items-center gap-2 self-start rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+          class="inline-flex cursor-pointer items-center gap-2 self-start rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
         >
           <RefreshCw class="h-3.5 w-3.5 {isLoadingStartup ? 'animate-spin' : ''}" />
           <span>{t.startupRefresh}</span>
@@ -1177,7 +1489,7 @@
         {/if}
       {/if}
 
-    <!-- TAB 4: PC PASSPORT -->
+    <!-- TAB 5: PC PASSPORT -->
     {:else if activeTab === "passport"}
       <section class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:flex-row sm:items-center">
         <div>
@@ -1188,7 +1500,7 @@
           type="button"
           onclick={loadPassport}
           disabled={isLoadingPassport}
-          class="inline-flex cursor-pointer items-center gap-2 self-start rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+          class="inline-flex cursor-pointer items-center gap-2 self-start rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
         >
           <RefreshCw class="h-3.5 w-3.5 {isLoadingPassport ? 'animate-spin' : ''}" />
           <span>{t.passportRefresh}</span>
@@ -1199,39 +1511,25 @@
         <div class="grid gap-4 sm:grid-cols-2">
           <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-1">
             <p class="text-xs text-slate-400">{t.passportOsLabel}</p>
-            <p class="text-base font-bold text-white">
-              {passport.osName} {passport.osVersion}
-            </p>
+            <p class="text-base font-bold text-white">{passport.osName} {passport.osVersion}</p>
             <p class="text-xs text-slate-500">{passport.hostName} • Kernel {passport.kernelVersion}</p>
           </div>
-
           <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-1">
             <p class="text-xs text-slate-400">{t.passportUptimeLabel}</p>
-            <p class="text-base font-bold text-white">
-              {formatUptime(passport.uptimeSeconds, lang)}
-            </p>
+            <p class="text-base font-bold text-white">{formatUptime(passport.uptimeSeconds, lang)}</p>
           </div>
-
           <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-1">
             <p class="text-xs text-slate-400">{t.passportCpuLabel}</p>
             <p class="text-sm font-bold text-white">{passport.cpuBrand}</p>
-            <p class="text-xs text-sky-300">
-              {t.passportCoresLabel(passport.physicalCores, passport.logicalCores)}
-            </p>
+            <p class="text-xs text-sky-300">{t.passportCoresLabel(passport.physicalCores, passport.logicalCores)}</p>
           </div>
-
           <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-1">
             <p class="text-xs text-slate-400">{t.passportRamLabel}</p>
-            <p class="text-base font-bold text-white">
-              {formatBytes(passport.totalMemoryBytes, lang)}
-            </p>
-            <p class="text-xs text-slate-400">
-              {formatBytes(passport.usedMemoryBytes, lang)} in use
-            </p>
+            <p class="text-base font-bold text-white">{formatBytes(passport.totalMemoryBytes, lang)}</p>
+            <p class="text-xs text-slate-400">{formatBytes(passport.usedMemoryBytes, lang)} in use</p>
           </div>
         </div>
 
-        <!-- Disks -->
         <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
           <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
             <HardDrive class="h-4 w-4 text-sky-400" />
@@ -1239,44 +1537,65 @@
           </h3>
           <div class="space-y-3">
             {#each passport.disks as disk}
-              {@const usedPct = disk.totalBytes > 0
-                ? Math.round(((disk.totalBytes - disk.availableBytes) / disk.totalBytes) * 100)
-                : 0}
+              {@const usedPct = disk.totalBytes > 0 ? Math.round(((disk.totalBytes - disk.availableBytes) / disk.totalBytes) * 100) : 0}
               <div class="rounded-xl border border-slate-800/80 bg-slate-950/50 p-3.5">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <span class="font-semibold text-white">
                     {disk.mountPoint} {disk.name ? `(${disk.name})` : ""} • {disk.kind} ({disk.fileSystem})
                   </span>
                   <span class="text-xs text-slate-300">
-                    {t.passportFreeOf(
-                      formatBytes(disk.availableBytes, lang),
-                      formatBytes(disk.totalBytes, lang)
-                    )}
+                    {t.passportFreeOf(formatBytes(disk.availableBytes, lang), formatBytes(disk.totalBytes, lang))}
                   </span>
                 </div>
                 <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                  <div
-                    class="h-full rounded-full {usedPct > 90 ? 'bg-rose-500' : 'bg-sky-500'}"
-                    style="width: {usedPct}%"
-                  ></div>
+                  <div class="h-full rounded-full {usedPct > 90 ? 'bg-rose-500' : 'bg-sky-500'}" style="width: {usedPct}%"></div>
                 </div>
               </div>
             {/each}
           </div>
         </section>
 
-        <!-- Battery -->
+        {#if passport.physicalDisks.length > 0}
+          <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+            <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
+              <ShieldCheck class="h-4 w-4 text-emerald-400" />
+              <span>{t.passportHealthTitle}</span>
+            </h3>
+            <div class="space-y-2">
+              {#each passport.physicalDisks as pd}
+                {@const isHealthy = pd.healthStatus.toLowerCase() === "healthy"}
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-950/50 px-4 py-2.5 text-sm">
+                  <span class="font-medium text-white">{pd.name} <span class="text-xs text-slate-400">({pd.mediaType})</span></span>
+                  <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold {isHealthy ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}">
+                    {pd.healthStatus}
+                  </span>
+                </div>
+              {/each}
+            </div>
+          </section>
+        {/if}
+
         <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
           <h3 class="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
             <BatteryCharging class="h-4 w-4 text-emerald-400" />
             <span>{t.passportBatteryTitle}</span>
           </h3>
           {#if passport.battery}
-            <p class="text-sm text-slate-200">
-              {passport.battery.chargePercent !== null && passport.battery.chargePercent !== undefined
-                ? `${passport.battery.chargePercent}% — `
-                : ""}{passport.battery.status}
-            </p>
+            <div class="space-y-1">
+              <p class="text-sm text-slate-200">
+                {passport.battery.chargePercent !== null && passport.battery.chargePercent !== undefined
+                  ? `${passport.battery.chargePercent}% — `
+                  : ""}{passport.battery.status}
+              </p>
+              {#if passport.battery.healthPercent !== null && passport.battery.healthPercent !== undefined}
+                <p class="text-xs font-medium text-emerald-300">
+                  {t.passportBatteryHealth(
+                    passport.battery.healthPercent,
+                    passport.battery.wearPercent ?? (100 - passport.battery.healthPercent)
+                  )}
+                </p>
+              {/if}
+            </div>
           {:else}
             <p class="text-xs text-slate-400">{t.passportNoBattery}</p>
           {/if}
@@ -1293,20 +1612,12 @@
       aria-modal="true"
       aria-labelledby="about-title"
     >
-      <div
-        class="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl"
-      >
+      <div class="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
         <div class="flex items-start justify-between gap-4">
           <div class="flex items-center gap-3.5">
-            <img
-              src="/logo.jpg"
-              alt="AirPC"
-              class="h-12 w-12 rounded-xl border border-slate-700 object-cover"
-            />
+            <img src="/logo.jpg" alt="AirPC" class="h-12 w-12 rounded-xl border border-slate-700 object-cover" />
             <div>
-              <h2 id="about-title" class="text-lg font-bold text-white">
-                {t.aboutTitle}
-              </h2>
+              <h2 id="about-title" class="text-lg font-bold text-white">{t.aboutTitle}</h2>
               <p class="text-xs text-sky-300">{t.aboutSubtitle}</p>
             </div>
           </div>
@@ -1320,9 +1631,7 @@
           </button>
         </div>
 
-        <p class="mt-4 text-sm leading-relaxed text-slate-300">
-          {t.aboutBody}
-        </p>
+        <p class="mt-4 text-sm leading-relaxed text-slate-300">{t.aboutBody}</p>
 
         <div class="mt-4 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-4">
           <p class="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
@@ -1337,6 +1646,27 @@
               </li>
             {/each}
           </ul>
+        </div>
+
+        <!-- Update Check inside About -->
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/50 px-3.5 py-2.5 text-xs">
+          {#if updateInfo?.hasUpdate}
+            <a href={updateInfo.url} target="_blank" rel="noreferrer" class="font-semibold text-amber-300 hover:underline">
+              {t.updateAvailable(updateInfo.latestVersion)}
+            </a>
+          {:else if updateCheckedOnce}
+            <span class="text-emerald-300">{t.upToDate}</span>
+          {:else}
+            <span class="text-slate-400">GitHub Releases</span>
+          {/if}
+          <button
+            type="button"
+            onclick={() => checkForUpdates(false)}
+            disabled={isCheckingUpdates}
+            class="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+          >
+            {isCheckingUpdates ? t.checkingUpdates : t.checkUpdatesBtn}
+          </button>
         </div>
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4 text-xs text-slate-400">
@@ -1356,7 +1686,7 @@
           <button
             type="button"
             onclick={() => (showAboutModal = false)}
-            class="cursor-pointer rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-700"
+            class="cursor-pointer rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-700"
           >
             {t.closeBtn}
           </button>
@@ -1373,43 +1703,29 @@
       aria-modal="true"
       aria-labelledby="confirm-title"
     >
-      <div
-        class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl"
-      >
+      <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
         <div class="flex items-start gap-3">
-          <div
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400"
-          >
+          <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
             <Trash2 class="h-5 w-5" />
           </div>
           <div>
-            <h2 id="confirm-title" class="text-base font-bold text-white">
-              {t.confirmTitle}
-            </h2>
+            <h2 id="confirm-title" class="text-base font-bold text-white">{t.confirmTitle}</h2>
             <p class="mt-1 text-sm font-medium text-sky-300">
-              {t.confirmSubtitle(
-                selectedPaths.length,
-                formatBytes(selectedBytes, lang)
-              )}
+              {t.confirmSubtitle(selectedPaths.length, formatBytes(selectedBytes, lang))}
             </p>
           </div>
         </div>
 
         <div class="mt-4 space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
           {#each selectedCategorySummary as row}
-            {@const catTitle = t.categories[row.id]?.title ?? row.id}
             <div class="flex items-center justify-between text-slate-300">
-              <span>{catTitle} ({row.count})</span>
-              <span class="font-semibold text-white">
-                {formatBytes(row.bytes, lang)}
-              </span>
+              <span>{t.categories[row.id]?.title ?? row.id} ({row.count})</span>
+              <span class="font-semibold text-white">{formatBytes(row.bytes, lang)}</span>
             </div>
           {/each}
         </div>
 
-        <div
-          class="mt-4 flex items-start gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-200"
-        >
+        <div class="mt-4 flex items-start gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-200">
           <ShieldCheck class="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
           <span>{t.confirmReassurance}</span>
         </div>
@@ -1418,16 +1734,46 @@
           <button
             type="button"
             onclick={() => (showConfirmModal = false)}
-            class="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+            class="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
           >
             {t.confirmCancel}
           </button>
           <button
             type="button"
             onclick={confirmAndClean}
-            class="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+            class="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
           >
             {t.confirmProceed}
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  <!-- Empty OS Trash Confirmation Modal -->
+  {#if showEmptyTrashModal}
+    <div
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+        <h2 class="text-base font-bold text-white">{t.emptyTrashConfirmTitle}</h2>
+        <p class="mt-2 text-sm text-slate-300">{t.emptyTrashConfirmText}</p>
+        <div class="mt-5 flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onclick={() => (showEmptyTrashModal = false)}
+            class="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+          >
+            {t.confirmCancel}
+          </button>
+          <button
+            type="button"
+            onclick={confirmEmptyTrash}
+            class="cursor-pointer rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-400"
+          >
+            {t.emptyTrashProceed}
           </button>
         </div>
       </div>

@@ -51,6 +51,15 @@ pub struct DiskInfo {
     pub is_removable: bool,
 }
 
+/// Physical SSD/HDD health summary (Windows Get-PhysicalDisk).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhysicalDiskHealth {
+    pub name: String,
+    pub media_type: String,
+    pub health_status: String,
+}
+
 /// Battery info when available (laptops).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,6 +67,7 @@ pub struct BatteryInfo {
     pub charge_percent: Option<u32>,
     pub status: String,
     pub health_percent: Option<u32>,
+    pub wear_percent: Option<u32>,
 }
 
 /// Hardware and OS summary for PC Passport.
@@ -75,6 +85,7 @@ pub struct PcPassport {
     pub total_memory_bytes: u64,
     pub used_memory_bytes: u64,
     pub disks: Vec<DiskInfo>,
+    pub physical_disks: Vec<PhysicalDiskHealth>,
     pub battery: Option<BatteryInfo>,
 }
 
@@ -136,7 +147,6 @@ pub fn collect_activity() -> ActivitySnapshot {
         }
         let (friendly, key) = friendly_process_name(&raw_name);
         let mem = proc_.memory();
-        // Normalize process CPU% to 0..100% of total machine capacity
         let cpu = (proc_.cpu_usage() / cpu_count).clamp(0.0, 100.0);
 
         grouped
@@ -210,13 +220,23 @@ fn query_battery() -> Option<BatteryInfo> {
     use std::process::Command;
     const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+    let script = r#"
+$bat = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $bat) { return }
+$health = $null
+try {
+  $full = (Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction SilentlyContinue | Select-Object -First 1).FullChargedCapacity
+  $design = (Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction SilentlyContinue | Select-Object -First 1).DesignedCapacity
+  if ($full -and $design -and $design -gt 0) {
+    $health = [math]::Min(100, [math]::Round(($full / $design) * 100))
+  }
+} catch {}
+@{ charge = $bat.EstimatedChargeRemaining; status = $bat.BatteryStatus; health = $health } | ConvertTo-Json -Compress
+"#;
+
     let output = Command::new("powershell")
         .creation_flags(CREATE_NO_WINDOW)
-        .args([
-            "-NoProfile",
-            "-Command",
-            "Get-CimInstance Win32_Battery | Select-Object -First 1 EstimatedChargeRemaining,BatteryStatus | ConvertTo-Json -Compress",
-        ])
+        .args(["-NoProfile", "-Command", script])
         .output()
         .ok()?;
 
@@ -228,11 +248,8 @@ fn query_battery() -> Option<BatteryInfo> {
         return None;
     }
     let val: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let charge = val
-        .get("EstimatedChargeRemaining")
-        .and_then(|v| v.as_u64())
-        .map(|v| v.min(100) as u32);
-    let status_code = val.get("BatteryStatus").and_then(|v| v.as_u64()).unwrap_or(0);
+    let charge = val.get("charge").and_then(|v| v.as_u64()).map(|v| v.min(100) as u32);
+    let status_code = val.get("status").and_then(|v| v.as_u64()).unwrap_or(0);
     let status = match status_code {
         2 => "AC / Charging",
         1 => "Discharging",
@@ -240,11 +257,14 @@ fn query_battery() -> Option<BatteryInfo> {
         _ => "Battery Present",
     }
     .to_string();
+    let health = val.get("health").and_then(|v| v.as_u64()).map(|v| v.min(100) as u32);
+    let wear = health.map(|h| 100u32.saturating_sub(h));
 
     Some(BatteryInfo {
         charge_percent: charge,
         status,
-        health_percent: None,
+        health_percent: health,
+        wear_percent: wear,
     })
 }
 
@@ -253,7 +273,58 @@ fn query_battery() -> Option<BatteryInfo> {
     None
 }
 
-/// Collects hardware, OS, disk, and battery summary.
+#[cfg(target_os = "windows")]
+fn query_physical_disks() -> Vec<PhysicalDiskHealth> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let script = r#"
+$disks = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object {
+  @{ name = $_.FriendlyName; mediaType = "$($_.MediaType)"; healthStatus = "$($_.HealthStatus)" }
+})
+$disks | ConvertTo-Json -Compress
+"#;
+
+    let output = Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-NoProfile", "-Command", script])
+        .output();
+
+    let Ok(out) = output else { return Vec::new() };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() || text == "null" {
+        return Vec::new();
+    }
+    let parsed: Result<serde_json::Value, _> = serde_json::from_str(&text);
+    let Ok(val) = parsed else { return Vec::new() };
+
+    let arr = match val {
+        serde_json::Value::Array(a) => a,
+        obj @ serde_json::Value::Object(_) => vec![obj],
+        _ => return Vec::new(),
+    };
+
+    arr.into_iter()
+        .filter_map(|item| {
+            Some(PhysicalDiskHealth {
+                name: item.get("name")?.as_str()?.to_string(),
+                media_type: item.get("mediaType").and_then(|v| v.as_str()).unwrap_or("Unknown").to_string(),
+                health_status: item.get("healthStatus").and_then(|v| v.as_str()).unwrap_or("Unknown").to_string(),
+            })
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn query_physical_disks() -> Vec<PhysicalDiskHealth> {
+    Vec::new()
+}
+
+/// Collects hardware, OS, disk, SSD health, and battery summary.
 pub fn collect_passport() -> PcPassport {
     let mut sys = System::new_all();
     sys.refresh_memory();
@@ -300,6 +371,7 @@ pub fn collect_passport() -> PcPassport {
         total_memory_bytes: sys.total_memory(),
         used_memory_bytes: sys.used_memory(),
         disks,
+        physical_disks: query_physical_disks(),
         battery: query_battery(),
     }
 }

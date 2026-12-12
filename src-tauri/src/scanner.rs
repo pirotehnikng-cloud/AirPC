@@ -47,6 +47,46 @@ pub struct CleanResult {
     pub duration_ms: u64,
 }
 
+/// Summary of the OS Recycle Bin / Trash.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashInfo {
+    pub size_bytes: u64,
+    pub item_count: u64,
+    pub supported: bool,
+}
+
+/// Entry inside the Disk Analyzer view.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzedEntry {
+    pub name: String,
+    pub path: String,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub is_dir: bool,
+    pub modified_at_ms: Option<u64>,
+}
+
+/// Result of analyzing immediate children of a directory or drive.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryAnalysis {
+    pub current_path: String,
+    pub parent_path: Option<String>,
+    pub total_bytes: u64,
+    pub entries: Vec<AnalyzedEntry>,
+    pub duration_ms: u64,
+}
+
+/// Quick-pick folder/drive entry for Disk Analyzer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickPath {
+    pub label: String,
+    pub path: String,
+}
+
 #[derive(Debug, Clone)]
 struct Candidate {
     name: String,
@@ -128,14 +168,12 @@ fn messenger_candidates() -> Vec<Candidate> {
     let local = dirs::data_local_dir();
     let cache = dirs::cache_dir();
 
-    // Telegram Desktop: only media cache subfolders inside tdata (never session keys).
     if let Some(ref base) = appdata {
         let tdata = base.join("Telegram Desktop").join("tdata");
         push_if_exists(&mut out, "Telegram Desktop (Media Cache)", Some(tdata.join("user_data")));
         push_if_exists(&mut out, "Telegram Desktop (Media Cache #2)", Some(tdata.join("user_data#2")));
         push_if_exists(&mut out, "Telegram Desktop (Temp)", Some(tdata.join("temp")));
 
-        // Discord caches
         let discord = base.join("discord");
         push_if_exists(&mut out, "Discord (Cache)", Some(discord.join("Cache")));
         push_if_exists(&mut out, "Discord (Code Cache)", Some(discord.join("Code Cache")));
@@ -143,19 +181,12 @@ fn messenger_candidates() -> Vec<Candidate> {
     }
 
     if let Some(ref base) = cache {
-        let tg_mac = base.join("ru.keepcoder.Telegram");
-        push_if_exists(&mut out, "Telegram macOS (Cache)", Some(tg_mac));
-        let discord_mac = base.join("com.hnc.Discord");
-        push_if_exists(&mut out, "Discord macOS (Cache)", Some(discord_mac));
+        push_if_exists(&mut out, "Telegram macOS (Cache)", Some(base.join("ru.keepcoder.Telegram")));
+        push_if_exists(&mut out, "Discord macOS (Cache)", Some(base.join("com.hnc.Discord")));
     }
 
     if let Some(ref base) = local {
-        // WhatsApp Desktop (Electron / WebView cache)
-        push_if_exists(
-            &mut out,
-            "WhatsApp (Cache)",
-            Some(base.join("WhatsApp").join("Cache")),
-        );
+        push_if_exists(&mut out, "WhatsApp (Cache)", Some(base.join("WhatsApp").join("Cache")));
     }
 
     out
@@ -186,14 +217,12 @@ fn browser_candidates() -> Vec<Candidate> {
         }
     }
 
-    // macOS Chromium caches
     if let Some(ref base) = cache {
         push_if_exists(&mut out, "Google Chrome (macOS Cache)", Some(base.join("Google/Chrome")));
         push_if_exists(&mut out, "Microsoft Edge (macOS Cache)", Some(base.join("Microsoft Edge")));
         push_if_exists(&mut out, "Yandex Browser (macOS Cache)", Some(base.join("Yandex/YandexBrowser")));
     }
 
-    // Firefox cache2 across profiles
     let firefox_roots = [
         local.as_ref().map(|p| p.join("Mozilla/Firefox/Profiles")),
         appdata.as_ref().map(|p| p.join("Mozilla/Firefox/Profiles")),
@@ -214,7 +243,7 @@ fn browser_candidates() -> Vec<Candidate> {
     out
 }
 
-fn installer_candidates() -> Vec<Candidate> {
+fn installer_candidates(min_days: u64) -> Vec<Candidate> {
     let mut out = Vec::new();
     let Some(downloads) = dirs::download_dir() else {
         return out;
@@ -224,7 +253,7 @@ fn installer_candidates() -> Vec<Candidate> {
     };
 
     let cutoff = SystemTime::now()
-        .checked_sub(Duration::from_secs(30 * 24 * 60 * 60))
+        .checked_sub(Duration::from_secs(min_days * 24 * 60 * 60))
         .unwrap_or(SystemTime::UNIX_EPOCH);
     let extensions = ["exe", "msi", "dmg", "pkg", "iso", "zip", "rar", "7z"];
 
@@ -289,7 +318,6 @@ fn devtools_candidates() -> Vec<Candidate> {
         push_if_exists(&mut out, "npm cache (~/.npm)", Some(h.join(".npm/_cacache")));
         push_if_exists(&mut out, "Cargo registry cache", Some(h.join(".cargo/registry/cache")));
 
-        // Scan common project folders (depth <= 3) for node_modules and Rust target/
         let roots = ["Projects", "projects", "dev", "code", "src", "Documents", "Desktop"];
         for folder in roots {
             let root = h.join(folder);
@@ -302,16 +330,16 @@ fn devtools_candidates() -> Vec<Candidate> {
                     continue;
                 }
                 let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                if fname == "node_modules" || (fname == "target" && p.parent().map(|par| par.join("Cargo.toml").exists()).unwrap_or(false)) {
+                if fname == "node_modules"
+                    || (fname == "target"
+                        && p.parent().map(|par| par.join("Cargo.toml").exists()).unwrap_or(false))
+                {
                     let label = p
                         .strip_prefix(h)
                         .unwrap_or(&p)
                         .to_string_lossy()
                         .to_string();
-                    out.push(Candidate {
-                        name: label,
-                        path: p,
-                    });
+                    out.push(Candidate { name: label, path: p });
                 }
             }
         }
@@ -321,13 +349,13 @@ fn devtools_candidates() -> Vec<Candidate> {
 }
 
 /// Scans all safe categories and returns sizes & items.
-pub fn scan_all(include_devtools: bool) -> ScanResult {
+pub fn scan_all(include_devtools: bool, min_installer_days: u64) -> ScanResult {
     let started = Instant::now();
 
     let mut specs: Vec<(&str, Vec<Candidate>, bool)> = vec![
         ("messengers", messenger_candidates(), false),
         ("browsers", browser_candidates(), false),
-        ("installers", installer_candidates(), false),
+        ("installers", installer_candidates(min_installer_days), false),
         ("system", system_temp_candidates(), false),
     ];
 
@@ -360,7 +388,6 @@ pub fn scan_all(include_devtools: bool) -> ScanResult {
 }
 
 /// Moves the specified paths into the OS Recycle Bin / Trash.
-/// Locked or missing paths are skipped gracefully and reported in `skipped_paths`.
 pub fn clean_paths(paths: Vec<String>) -> CleanResult {
     let started = Instant::now();
     let mut freed_bytes = 0u64;
@@ -390,4 +417,205 @@ pub fn clean_paths(paths: Vec<String>) -> CleanResult {
         skipped_paths,
         duration_ms: started.elapsed().as_millis() as u64,
     }
+}
+
+/// Reveals a file or folder inside the OS file manager.
+pub fn reveal_in_folder(raw_path: &str) -> Result<(), String> {
+    use std::process::Command;
+    let path = PathBuf::from(raw_path);
+    if !path.exists() {
+        return Err("Path no longer exists".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer")
+            .args(["/select,", &path.to_string_lossy()])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .args(["-R", &path.to_string_lossy()])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let target = if path.is_dir() {
+            path
+        } else {
+            path.parent().map(PathBuf::from).unwrap_or(path)
+        };
+        Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
+/// Returns quick-pick paths (Home, Downloads, Desktop, and mounted drives) for Disk Analyzer.
+pub fn get_quick_paths() -> Vec<QuickPath> {
+    let mut out = Vec::new();
+    if let Some(h) = dirs::home_dir() {
+        out.push(QuickPath {
+            label: "Home".to_string(),
+            path: h.to_string_lossy().to_string(),
+        });
+    }
+    if let Some(d) = dirs::download_dir() {
+        out.push(QuickPath {
+            label: "Downloads".to_string(),
+            path: d.to_string_lossy().to_string(),
+        });
+    }
+    if let Some(desk) = dirs::desktop_dir() {
+        out.push(QuickPath {
+            label: "Desktop".to_string(),
+            path: desk.to_string_lossy().to_string(),
+        });
+    }
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    for disk in disks.iter() {
+        let mount = disk.mount_point().to_string_lossy().to_string();
+        if !out.iter().any(|p| p.path == mount) {
+            out.push(QuickPath {
+                label: mount.clone(),
+                path: mount,
+            });
+        }
+    }
+    out
+}
+
+/// Measures immediate children of a directory/drive and returns the Top 20 heaviest entries.
+pub fn analyze_directory(raw_path: &str) -> Result<DirectoryAnalysis, String> {
+    let started = Instant::now();
+    let dir = PathBuf::from(raw_path);
+    if !dir.exists() || !dir.is_dir() {
+        return Err("Directory does not exist or is not accessible".to_string());
+    }
+
+    let read = fs::read_dir(&dir).map_err(|e| e.to_string())?;
+    let children: Vec<PathBuf> = read.flatten().map(|e| e.path()).collect();
+
+    let mut entries: Vec<AnalyzedEntry> = children
+        .into_par_iter()
+        .filter_map(|p| {
+            let name = p.file_name()?.to_string_lossy().to_string();
+            let (size_bytes, file_count, is_dir) = measure_path(&p);
+            if size_bytes == 0 && file_count == 0 {
+                return None;
+            }
+            Some(AnalyzedEntry {
+                name,
+                path: p.to_string_lossy().to_string(),
+                size_bytes,
+                file_count,
+                is_dir,
+                modified_at_ms: get_modified_ms(&p),
+            })
+        })
+        .collect();
+
+    let total_bytes: u64 = entries.iter().map(|e| e.size_bytes).sum();
+    entries.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    entries.truncate(20);
+
+    let parent_path = dir.parent().map(|p| p.to_string_lossy().to_string());
+
+    Ok(DirectoryAnalysis {
+        current_path: dir.to_string_lossy().to_string(),
+        parent_path,
+        total_bytes,
+        entries,
+        duration_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+/// Queries the OS Recycle Bin size and item count (Windows supported via PowerShell COM).
+#[cfg(target_os = "windows")]
+pub fn get_trash_info() -> TrashInfo {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let script = r#"
+$shell = New-Object -ComObject Shell.Application
+$bin = $shell.NameSpace(0xA)
+$items = @($bin.Items())
+$size = 0
+foreach ($i in $items) {
+  try { $size += [int64]$i.Size } catch {}
+}
+@{ sizeBytes = $size; itemCount = $items.Count } | ConvertTo-Json -Compress
+"#;
+
+    let output = Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-NoProfile", "-Command", script])
+        .output();
+
+    if let Ok(out) = output {
+        if out.status.success() {
+            let txt = String::from_utf8_lossy(&out.stdout);
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(txt.trim()) {
+                return TrashInfo {
+                    size_bytes: val.get("sizeBytes").and_then(|v| v.as_u64()).unwrap_or(0),
+                    item_count: val.get("itemCount").and_then(|v| v.as_u64()).unwrap_or(0),
+                    supported: true,
+                };
+            }
+        }
+    }
+
+    TrashInfo {
+        size_bytes: 0,
+        item_count: 0,
+        supported: true,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn get_trash_info() -> TrashInfo {
+    TrashInfo {
+        size_bytes: 0,
+        item_count: 0,
+        supported: false,
+    }
+}
+
+/// Empties the OS Recycle Bin (Windows supported via Clear-RecycleBin).
+#[cfg(target_os = "windows")]
+pub fn empty_trash() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let status = Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            "-NoProfile",
+            "-Command",
+            "Clear-RecycleBin -Force -ErrorAction SilentlyContinue",
+        ])
+        .status()
+        .map_err(|e| e.to_string())?;
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Failed to empty Recycle Bin".to_string())
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn empty_trash() -> Result<(), String> {
+    Err("Emptying Trash directly is currently supported on Windows only".to_string())
 }

@@ -1,5 +1,5 @@
 export type Lang = "ru" | "en";
-export type ActiveTab = "cleaner" | "activity" | "startup" | "passport";
+export type ActiveTab = "cleaner" | "analyzer" | "activity" | "startup" | "passport";
 
 export interface CleanableItem {
   id: string;
@@ -29,6 +29,34 @@ export interface CleanResult {
   deletedCount: number;
   skippedPaths: string[];
   durationMs: number;
+}
+
+export interface TrashInfo {
+  sizeBytes: number;
+  itemCount: number;
+  supported: boolean;
+}
+
+export interface AnalyzedEntry {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  fileCount: number;
+  isDir: boolean;
+  modifiedAtMs?: number | null;
+}
+
+export interface DirectoryAnalysis {
+  currentPath: string;
+  parentPath?: string | null;
+  totalBytes: number;
+  entries: AnalyzedEntry[];
+  durationMs: number;
+}
+
+export interface QuickPath {
+  label: string;
+  path: string;
 }
 
 export interface AppUsage {
@@ -74,10 +102,17 @@ export interface DiskInfo {
   isRemovable: boolean;
 }
 
+export interface PhysicalDiskHealth {
+  name: string;
+  mediaType: string;
+  healthStatus: string;
+}
+
 export interface BatteryInfo {
   chargePercent?: number | null;
   status: string;
   healthPercent?: number | null;
+  wearPercent?: number | null;
 }
 
 export interface PcPassport {
@@ -92,5 +127,17 @@ export interface PcPassport {
   totalMemoryBytes: number;
   usedMemoryBytes: number;
   disks: DiskInfo[];
+  physicalDisks: PhysicalDiskHealth[];
   battery?: BatteryInfo | null;
+}
+
+export interface CleanHistory {
+  totalFreedBytes: number;
+  totalCleanRuns: number;
+}
+
+export interface UpdateInfo {
+  latestVersion: string;
+  url: string;
+  hasUpdate: boolean;
 }

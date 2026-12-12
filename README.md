@@ -23,31 +23,33 @@ Most PC cleaners are either bloated, full of ads/subscriptions, or dangerously v
 
 ### Safety First
 - **OS Trash only:** AirPC moves files to the **Recycle Bin / Trash** (`trash` crate), never permanently wiping them behind your back.
-- **Confirmation & file dates:** Every item shows its modification date and hover details, and AirPC asks for confirmation before moving anything to Trash.
+- **Reveal in folder, dates & confirmation:** Inspect any item in Explorer/Finder, check its modification date, search/sort inside categories, and confirm before moving anything to Trash.
 - **Zero-risk defaults:** Passwords, browser history, open tabs, and messenger logins/chats are never touched.
-- **Bilingual UI (EN / RU):** Instant language toggle in the header with automatic system language detection.
+- **Bilingual UI (EN / RU) & update checker:** Instant language toggle plus built-in GitHub release update check.
 
 ---
 
-## Features (v0.3.0)
+## Features (v0.4.0)
 
 ### 1. Safe Cache Cleaner (*"Where did my gigabytes go?"*)
-- **Messengers** — Media caches from Telegram Desktop (`user_data`), Discord, and WhatsApp *(chats and logins stay intact; media can re-download from the cloud)*.
-- **Browsers** — Temporary web caches from Chrome, Edge, Yandex Browser, Brave, and Firefox *(passwords, bookmarks, history, and tabs are untouched)*.
-- **Forgotten Installers** — `.exe`, `.msi`, `.dmg`, `.pkg`, `.iso`, `.zip`, `.rar`, `.7z` files in `Downloads` older than 30 days.
-- **System & Temp** — Application temporary folders and logs *(in-use files are skipped automatically)*.
-- **Developer Caches (optional toggle)** — `npm`, `pip`, `Cargo` caches, plus `node_modules` and Rust `target/` folders in your project directories.
+- **Messengers** — Media caches from Telegram Desktop (`user_data`), Discord, and WhatsApp.
+- **Browsers** — Temporary web caches from Chrome, Edge, Yandex Browser, Brave, and Firefox.
+- **Forgotten Installers** — `.exe`, `.msi`, `.dmg`, `.pkg`, `.iso`, `.zip`, `.rar`, `.7z` in `Downloads` with selectable age threshold (**7 / 30 / 90 / 365 days**).
+- **System & Temp** — Application temporary folders and logs *(in-use files skipped automatically)*.
+- **Developer Caches (optional toggle)** — `npm`, `pip`, `Cargo` caches, `node_modules`, and Rust `target/` folders.
+- **Productivity extras:** Per-category search & sort (by size / date), **Reveal in folder**, **Lifetime freed counter**, and **One-click OS Recycle Bin** inspection & emptying (Windows, with confirmation dialog).
 
-### 2. What's Slow? (*"Who is slowing down my PC & network?"*)
-- Grouped **Top 5 apps by RAM** and **Top 5 apps by CPU** in plain language (e.g. combining dozens of `svchost.exe` or browser helper processes into one app).
-- Live network interface throughput snapshot (`↓ RX` / `↑ TX`).
+### 2. Disk Analyzer (*"Where did the disk space go?"*)
+- Pick any drive (`C:\`, `D:\`) or quick folder (`Home`, `Downloads`, `Desktop`) to see the **Top 20 heaviest folders & files** with visual bars, drill-down navigation, and **Reveal in folder**.
 
-### 3. Startup Auditor
-- Lists user-level startup entries (Windows `HKCU\Run` & Startup folder, macOS `LaunchAgents`, Linux `~/.config/autostart`).
-- **One-click reversible disable/enable** without touching critical OS services.
+### 3. What's Slow? (*"Who is slowing down my PC & network?"*)
+- Grouped **Top 5 apps by RAM** and **Top 5 apps by CPU** in plain language (without hundreds of duplicate `svchost.exe` rows) + live network interface throughput.
 
-### 4. PC Passport
-- Single-screen summary of OS, kernel, uptime, CPU model & cores, RAM usage, drives (`SSD`/`HDD`, free space bar), and laptop battery status.
+### 4. Startup Auditor
+- Lists user-level startup entries (Windows `HKCU\Run` & Startup folder, macOS `LaunchAgents`, Linux `~/.config/autostart`) with **one-click reversible disable/enable**.
+
+### 5. PC Passport
+- Single-screen summary of OS, kernel, uptime, CPU model & cores, RAM usage, drives (`SSD`/`HDD`, free space bar), **SSD/HDD Health status** (Windows), and **laptop battery charge + health / wear %** (Windows).
 
 ---
 
@@ -70,20 +72,9 @@ Grab the latest build from [**GitHub Releases**](https://github.com/pirotehnikng
 
 ## Building from Source
 
-### Prerequisites
-- [Node.js](https://nodejs.org/) (v20+)
-- [Rust](https://rustup.rs/) (stable)
-- Platform prerequisites for [Tauri v2](https://v2.tauri.app/start/prerequisites/)
-
-### Commands
 ```bash
-# Install frontend dependencies
 npm install
-
-# Run in development mode (Tauri desktop window)
 npm run tauri dev
-
-# Build production installer (.exe / .msi / .dmg)
 npm run tauri build
 ```
 
