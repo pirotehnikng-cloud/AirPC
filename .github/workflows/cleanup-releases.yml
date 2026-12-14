@@ -1,0 +1,25 @@
+name: Cleanup Old Releases
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cleanup-releases.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete all releases except v0.6.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name != "v0.6.0") | "\(.id) \(.tag_name)"' | while read -r id tag; do
+            echo "Deleting release id=$id tag=$tag"
+            gh api -X DELETE "repos/$REPO/releases/$id"
+          done
