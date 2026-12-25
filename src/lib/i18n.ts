@@ -81,8 +81,23 @@ export interface Translations {
     duplicates: string;
     activity: string;
     startup: string;
+    apps: string;
     passport: string;
   };
+  themeToggleTitle: string;
+  analyzerModeFolders: string;
+  analyzerModeLargeFiles: string;
+  largeFilesMinLabel: string;
+  largeFilesSummary: (count: number, size: string, duration: string) => string;
+  largeFilesNone: string;
+  appsTitle: string;
+  appsSubtitle: string;
+  appsSearchPlaceholder: string;
+  appsUninstallBtn: string;
+  appsEmpty: string;
+  appsCount: (count: number) => string;
+  passportExportTxt: string;
+  passportExportJson: string;
   excludeBtn: string;
   exclusionsTitle: (count: number) => string;
   exclusionsEmpty: string;
@@ -174,7 +189,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC никогда не стирает файлы мимо Корзины. Если что-то понадобится вернуть — откройте обычную Корзину и нажмите «Восстановить».",
     aboutBtn: "О программе",
     aboutTitle: "О программе AirPC",
-    aboutSubtitle: "Версия 0.6.0 • Open-Source (MIT)",
+    aboutSubtitle: "Версия 0.7.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC — лёгкая утилита без рекламы и подписок, которая переводит состояние диска на понятный человеку язык и помогает освободить десятки гигабайт без риска сломать систему.",
     aboutGuaranteesTitle: "Почему это безопасно:",
@@ -258,8 +273,24 @@ export const translations: Record<Lang, Translations> = {
       duplicates: "Дубликаты",
       activity: "Кто тормозит?",
       startup: "Автозагрузка",
+      apps: "Программы",
       passport: "Паспорт ПК",
     },
+    themeToggleTitle: "Переключить светлую / тёмную тему",
+    analyzerModeFolders: "Папки и файлы (Топ-20)",
+    analyzerModeLargeFiles: "Крупные файлы (Топ-50)",
+    largeFilesMinLabel: "От размера",
+    largeFilesSummary: (count, size, duration) =>
+      `Найдено крупных файлов: ${count} на ${size} за ${duration}`,
+    largeFilesNone: "Крупных файлов больше выбранного порога не найдено.",
+    appsTitle: "Установленные программы",
+    appsSubtitle: "Список программ с размером и быстрым запуском стандартного удаления.",
+    appsSearchPlaceholder: "Поиск программы или издателя...",
+    appsUninstallBtn: "Удалить",
+    appsEmpty: "Программы не найдены (функция доступна на Windows).",
+    appsCount: (count) => `Программ: ${count}`,
+    passportExportTxt: "Скачать .TXT",
+    passportExportJson: "Скачать .JSON",
     excludeBtn: "Не показывать (исключить)",
     exclusionsTitle: (count) => `Исключения (${count})`,
     exclusionsEmpty: "Список исключений пуст.",
@@ -399,7 +430,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC never wipes files permanently. If you ever need something back, just open your OS Recycle Bin / Trash and restore it.",
     aboutBtn: "About",
     aboutTitle: "About AirPC",
-    aboutSubtitle: "Version 0.6.0 • Open-Source (MIT)",
+    aboutSubtitle: "Version 0.7.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC is a lightweight, ad-free utility that translates disk usage into plain language so you can free tens of gigabytes in seconds without risking important files.",
     aboutGuaranteesTitle: "Why it's safe:",
@@ -483,8 +514,24 @@ export const translations: Record<Lang, Translations> = {
       duplicates: "Duplicates",
       activity: "What's Slow?",
       startup: "Startup",
+      apps: "Apps",
       passport: "PC Passport",
     },
+    themeToggleTitle: "Switch Light / Dark theme",
+    analyzerModeFolders: "Folders & Files (Top 20)",
+    analyzerModeLargeFiles: "Large Files (Top 50)",
+    largeFilesMinLabel: "Min size",
+    largeFilesSummary: (count, size, duration) =>
+      `Found ${count} large file(s) totaling ${size} in ${duration}`,
+    largeFilesNone: "No files found above the selected size threshold.",
+    appsTitle: "Installed Programs",
+    appsSubtitle: "List of installed software with size and one-click OS uninstaller launch.",
+    appsSearchPlaceholder: "Search app or publisher...",
+    appsUninstallBtn: "Uninstall",
+    appsEmpty: "No installed apps found (supported on Windows).",
+    appsCount: (count) => `Apps: ${count}`,
+    passportExportTxt: "Save .TXT",
+    passportExportJson: "Save .JSON",
     excludeBtn: "Ignore (exclude from scans)",
     exclusionsTitle: (count) => `Exclusions (${count})`,
     exclusionsEmpty: "No excluded paths yet.",

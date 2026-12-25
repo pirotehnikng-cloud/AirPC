@@ -1,10 +1,12 @@
 export type Lang = "ru" | "en";
+export type ThemeMode = "dark" | "light";
 export type ActiveTab =
   | "cleaner"
   | "analyzer"
   | "duplicates"
   | "activity"
   | "startup"
+  | "apps"
   | "passport";
 
 export interface CleanableItem {
@@ -58,6 +60,24 @@ export interface DirectoryAnalysis {
   totalBytes: number;
   entries: AnalyzedEntry[];
   durationMs: number;
+}
+
+export interface LargeFilesResult {
+  scannedPath: string;
+  minMb: number;
+  totalBytes: number;
+  files: AnalyzedEntry[];
+  durationMs: number;
+}
+
+export interface InstalledApp {
+  id: string;
+  name: string;
+  publisher: string;
+  version: string;
+  installDate: string;
+  estimatedBytes: number;
+  uninstallString: string;
 }
 
 export interface DuplicateFile {

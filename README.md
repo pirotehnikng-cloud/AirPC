@@ -25,11 +25,11 @@ Most PC cleaners are either bloated, full of ads/subscriptions, or dangerously v
 - **OS Trash only:** AirPC moves files to the **Recycle Bin / Trash** (`trash` crate), never permanently wiping them behind your back.
 - **Exclusions, reveal in folder, dates & confirmation:** Ignore files permanently via the **Exclusions whitelist**, inspect any item in Explorer/Finder, check modification dates, and confirm before moving anything to Trash.
 - **Verified releases:** Windows releases include `SHA256SUMS-windows.txt` for integrity checks.
-- **Bilingual UI (EN / RU) & update checker:** Instant language toggle plus built-in GitHub release update check.
+- **Bilingual UI (EN / RU), Light/Dark theme & update checker:** Instant language and theme toggles plus built-in GitHub release update check.
 
 ---
 
-## Features (v0.6.0)
+## Features (v0.7.0)
 
 ### 1. Safe Cache Cleaner (*"Where did my gigabytes go?"*)
 - **Messengers** — Media caches from Telegram Desktop (`user_data`), Discord, and WhatsApp.
@@ -39,8 +39,9 @@ Most PC cleaners are either bloated, full of ads/subscriptions, or dangerously v
 - **Developer Caches (optional toggle)** — `npm`, `pip`, `Cargo` caches, `node_modules`, and Rust `target/` folders.
 - **Extras:** Search & sort (size/date), **Exclusions whitelist**, **Reveal in folder**, **Cleanup history & lifetime freed counter**, and **OS Recycle Bin / Trash** inspection & emptying (Windows & macOS, with confirmation).
 
-### 2. Disk Analyzer (*"Where did the disk space go?"*)
-- Pick any drive or quick folder to see the **Top 20 heaviest folders & files** with visual bars, drill-down navigation, and **Reveal in folder**.
+### 2. Disk Analyzer & Top-50 Large Files (*"Where did the disk space go?"*)
+- Pick any drive or quick folder to see the **Top 20 heaviest folders & files** with visual bars and drill-down navigation.
+- Switch to **Large Files (Top 50)** (`50 / 100 / 500 MB / 1 GB` threshold) to hunt down single huge files and reveal or trash them.
 
 ### 3. Duplicate File Finder (SHA-256)
 - Finds byte-identical files in any selected folder. Keeps the oldest copy unchecked by default and moves selected extra copies to OS Trash.
@@ -52,9 +53,12 @@ Most PC cleaners are either bloated, full of ads/subscriptions, or dangerously v
 ### 5. Startup Auditor
 - Lists user-level startup entries (Windows `HKCU\Run` & Startup folder, macOS `LaunchAgents`, Linux `~/.config/autostart`) with **one-click reversible disable/enable**.
 
-### 6. PC Passport
+### 6. Installed Programs (Windows)
+- Lists installed software with publisher, version, install date, estimated size, search, and one-click OS uninstaller launch.
+
+### 7. PC Passport
 - OS, kernel, uptime, CPU model & cores, RAM usage, drives (`SSD`/`HDD`, free space bar), **SSD/HDD Health status** (Windows), and **laptop battery charge + health / wear %** (Windows & macOS).
-- **Expandable Detailed Hardware Specs:** GPUs (VRAM, driver, resolution/Hz), individual **RAM sticks** (slot, type, MHz, manufacturer, part number), **Motherboard & BIOS**, detailed CPU (socket, clock, L2/L3 cache), network adapters (MAC/IP), audio devices, and **one-click Copy Full Specs**.
+- **Expandable Detailed Hardware Specs:** GPUs (VRAM, driver, resolution/Hz), individual **RAM sticks** (slot, type, MHz, manufacturer, part number), **Motherboard & BIOS**, detailed CPU (socket, clock, L2/L3 cache), network adapters (MAC/IP), audio devices, plus **Copy**, **Save .TXT**, and **Save .JSON** export.
 
 ---
 

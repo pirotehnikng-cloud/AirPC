@@ -1,16 +1,19 @@
+mod apps;
 mod diagnostics;
 mod duplicates;
 mod scanner;
 mod startup;
 
+use apps::{list_installed_apps, uninstall_app, InstalledApp};
 use diagnostics::{
     collect_activity, collect_detailed_specs, collect_passport, kill_app_by_name,
     ActivitySnapshot, DetailedPassport, PcPassport,
 };
 use duplicates::{find_duplicates, DuplicateScanResult};
 use scanner::{
-    analyze_directory, clean_paths, empty_trash, get_quick_paths, get_trash_info,
-    reveal_in_folder, scan_all, CleanResult, DirectoryAnalysis, QuickPath, ScanResult, TrashInfo,
+    analyze_directory, clean_paths, empty_trash, find_large_files, get_quick_paths,
+    get_trash_info, reveal_in_folder, scan_all, CleanResult, DirectoryAnalysis, LargeFilesResult,
+    QuickPath, ScanResult, TrashInfo,
 };
 use startup::{list_startup_entries, toggle_startup_entry, StartupEntry};
 
@@ -51,6 +54,14 @@ async fn analyze_path(path: String) -> Result<DirectoryAnalysis, String> {
     tauri::async_runtime::spawn_blocking(move || analyze_directory(&path))
         .await
         .map_err(|e| format!("Analyze task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn scan_large_files(path: String, min_mb: Option<u64>) -> Result<LargeFilesResult, String> {
+    let mb = min_mb.unwrap_or(100);
+    tauri::async_runtime::spawn_blocking(move || find_large_files(&path, mb))
+        .await
+        .map_err(|e| format!("Large files scan failed: {e}"))?
 }
 
 #[tauri::command]
@@ -103,6 +114,20 @@ async fn set_startup_enabled(id: String, enable: bool) -> Result<Vec<StartupEntr
 }
 
 #[tauri::command]
+async fn get_installed_apps() -> Result<Vec<InstalledApp>, String> {
+    tauri::async_runtime::spawn_blocking(list_installed_apps)
+        .await
+        .map_err(|e| format!("Installed apps failed: {e}"))
+}
+
+#[tauri::command]
+async fn run_app_uninstaller(uninstall_string: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || uninstall_app(&uninstall_string))
+        .await
+        .map_err(|e| format!("Uninstall launch failed: {e}"))?
+}
+
+#[tauri::command]
 async fn get_pc_passport() -> Result<PcPassport, String> {
     tauri::async_runtime::spawn_blocking(collect_passport)
         .await
@@ -125,6 +150,7 @@ pub fn run() {
             reveal_path,
             get_quick_analyzer_paths,
             analyze_path,
+            scan_large_files,
             scan_duplicates,
             fetch_trash_info,
             empty_os_trash,
@@ -132,6 +158,8 @@ pub fn run() {
             kill_app,
             get_startup_entries,
             set_startup_enabled,
+            get_installed_apps,
+            run_app_uninstaller,
             get_pc_passport,
             get_detailed_passport
         ])

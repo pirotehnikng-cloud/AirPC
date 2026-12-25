@@ -27,7 +27,9 @@
     Laptop,
     MessageSquare,
     Monitor,
+    Moon,
     Network,
+    Package,
     PieChart,
     Power,
     RefreshCw,
@@ -35,6 +37,7 @@
     ShieldCheck,
     Sparkles,
     SquareX,
+    Sun,
     Trash2,
     Volume2,
     Wrench,
@@ -58,20 +61,25 @@
     DetailedPassport,
     DirectoryAnalysis,
     DuplicateScanResult,
+    InstalledApp,
     Lang,
+    LargeFilesResult,
     PcPassport,
     QuickPath,
     ScanResult,
     StartupEntry,
+    ThemeMode,
     TrashInfo,
     UpdateInfo,
     AppUsage,
   } from "./lib/types";
 
-  const APP_VERSION = "0.6.0";
+  const APP_VERSION = "0.7.0";
   const HISTORY_KEY = "airpc_clean_history";
   const EXCLUSIONS_KEY = "airpc_excluded_paths";
+  const THEME_KEY = "airpc_theme";
   const AGE_OPTIONS = [7, 30, 90, 365];
+  const LARGE_MB_OPTIONS = [50, 100, 500, 1024];
   const PROTECTED_APPS = new Set([
     "svchost",
     "runtimebroker",
@@ -95,6 +103,7 @@
   ]);
 
   let lang = $state<Lang>(detectInitialLang());
+  let theme = $state<ThemeMode>("dark");
   let activeTab = $state<ActiveTab>("cleaner");
 
   // Cleaner state
@@ -144,8 +153,16 @@
   // Analyzer state
   let quickPaths = $state<QuickPath[]>([]);
   let analyzerInput = $state("");
+  let analyzerMode = $state<"folders" | "large">("folders");
+  let minLargeMb = $state(100);
   let isAnalyzing = $state(false);
   let analysis = $state<DirectoryAnalysis | null>(null);
+  let largeFiles = $state<LargeFilesResult | null>(null);
+
+  // Apps state
+  let isLoadingApps = $state(false);
+  let installedApps = $state<InstalledApp[] | null>(null);
+  let appsSearch = $state("");
 
   // Activity state
   let isLoadingActivity = $state(false);
@@ -190,12 +207,25 @@
         const arr = JSON.parse(savedExcl);
         if (Array.isArray(arr)) excludedPaths = arr.map(String);
       }
+      const savedTheme = localStorage.getItem(THEME_KEY);
+      if (savedTheme === "light" || savedTheme === "dark") {
+        theme = savedTheme;
+      }
     } catch {
       // Ignore invalid localStorage
     }
     loadTrashInfo();
     checkForUpdates(true);
   });
+
+  function toggleTheme() {
+    theme = theme === "dark" ? "light" : "dark";
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   function saveExclusions(next: string[]) {
     excludedPaths = next;
@@ -386,6 +416,8 @@
       loadActivity();
     } else if (tab === "startup" && !startupEntries && !isLoadingStartup) {
       loadStartup();
+    } else if (tab === "apps" && !installedApps && !isLoadingApps) {
+      loadInstalledApps();
     } else if (tab === "passport" && !passport && !isLoadingPassport) {
       loadPassport();
     }
@@ -512,21 +544,41 @@
     isAnalyzing = true;
     errorMessage = null;
     try {
-      if (isTauriRuntime()) {
-        analysis = await invoke<DirectoryAnalysis>("analyze_path", { path: clean });
+      if (analyzerMode === "large") {
+        if (isTauriRuntime()) {
+          largeFiles = await invoke<LargeFilesResult>("scan_large_files", {
+            path: clean,
+            minMb: minLargeMb,
+          });
+        } else {
+          await new Promise((r) => setTimeout(r, 250));
+          largeFiles = {
+            scannedPath: clean,
+            minMb: minLargeMb,
+            totalBytes: 4_120_000_000,
+            durationMs: 390,
+            files: [
+              { name: "backup-2025.iso", path: `${clean}\\backup-2025.iso`, sizeBytes: 3_120_000_000, fileCount: 1, isDir: false, modifiedAtMs: Date.now() - 40 * 86_400_000 },
+              { name: "screen-recording.mp4", path: `${clean}\\Videos\\screen-recording.mp4`, sizeBytes: 1_000_000_000, fileCount: 1, isDir: false, modifiedAtMs: Date.now() - 12 * 86_400_000 },
+            ],
+          };
+        }
       } else {
-        await new Promise((r) => setTimeout(r, 300));
-        analysis = {
-          currentPath: clean,
-          parentPath: "C:\\",
-          totalBytes: 120_000_000_000,
-          durationMs: 420,
-          entries: [
-            { name: "Downloads", path: `${clean}\\Downloads`, sizeBytes: 64_000_000_000, fileCount: 412, isDir: true, modifiedAtMs: Date.now() - 86_400_000 },
-            { name: "Projects", path: `${clean}\\Projects`, sizeBytes: 38_000_000_000, fileCount: 54000, isDir: true, modifiedAtMs: Date.now() - 5 * 86_400_000 },
-            { name: "Videos", path: `${clean}\\Videos`, sizeBytes: 18_000_000_000, fileCount: 19, isDir: true, modifiedAtMs: Date.now() - 25 * 86_400_000 },
-          ],
-        };
+        if (isTauriRuntime()) {
+          analysis = await invoke<DirectoryAnalysis>("analyze_path", { path: clean });
+        } else {
+          await new Promise((r) => setTimeout(r, 300));
+          analysis = {
+            currentPath: clean,
+            parentPath: "C:\\",
+            totalBytes: 120_000_000_000,
+            durationMs: 420,
+            entries: [
+              { name: "Downloads", path: `${clean}\\Downloads`, sizeBytes: 64_000_000_000, fileCount: 412, isDir: true, modifiedAtMs: Date.now() - 86_400_000 },
+              { name: "Projects", path: `${clean}\\Projects`, sizeBytes: 38_000_000_000, fileCount: 54000, isDir: true, modifiedAtMs: Date.now() - 5 * 86_400_000 },
+            ],
+          };
+        }
       }
     } catch (err) {
       errorMessage = String(err);
@@ -534,6 +586,72 @@
       isAnalyzing = false;
     }
   }
+
+  async function trashSingleFile(path: string) {
+    isCleaning = true;
+    errorMessage = null;
+    try {
+      if (isTauriRuntime()) {
+        const res = await invoke<CleanResult>("clean_selected", { paths: [path] });
+        saveHistory(res.freedBytes, res.deletedCount);
+        await loadTrashInfo();
+      }
+      if (largeFiles) {
+        const remaining = largeFiles.files.filter((f) => f.path !== path);
+        largeFiles = {
+          ...largeFiles,
+          files: remaining,
+          totalBytes: remaining.reduce((a, f) => a + f.sizeBytes, 0),
+        };
+      }
+    } catch (err) {
+      errorMessage = String(err);
+    } finally {
+      isCleaning = false;
+    }
+  }
+
+  async function loadInstalledApps() {
+    isLoadingApps = true;
+    errorMessage = null;
+    try {
+      if (isTauriRuntime()) {
+        installedApps = await invoke<InstalledApp[]>("get_installed_apps");
+      } else {
+        await new Promise((r) => setTimeout(r, 200));
+        installedApps = [
+          { id: "1", name: "Visual Studio Code", publisher: "Microsoft Corporation", version: "1.96.0", installDate: "2025-11-10", estimatedBytes: 420_000_000, uninstallString: "unins000.exe" },
+          { id: "2", name: "Telegram Desktop", publisher: "Telegram FZ-LLC", version: "5.9.0", installDate: "2025-08-22", estimatedBytes: 185_000_000, uninstallString: "unins000.exe" },
+        ];
+      }
+    } catch (err) {
+      errorMessage = String(err);
+    } finally {
+      isLoadingApps = false;
+    }
+  }
+
+  async function launchUninstaller(app: InstalledApp) {
+    errorMessage = null;
+    try {
+      if (isTauriRuntime()) {
+        await invoke("run_app_uninstaller", { uninstallString: app.uninstallString });
+      }
+    } catch (err) {
+      errorMessage = String(err);
+    }
+  }
+
+  const filteredApps = $derived.by(() => {
+    if (!installedApps) return [];
+    const q = appsSearch.trim().toLowerCase();
+    if (!q) return installedApps;
+    return installedApps.filter(
+      (a) =>
+        a.name.toLowerCase().includes(q) ||
+        a.publisher.toLowerCase().includes(q)
+    );
+  });
 
   function buildDemoScan(withDevtools: boolean): ScanResult {
     const now = Date.now();
@@ -922,8 +1040,8 @@
     }
   }
 
-  async function copyFullPassport() {
-    if (!passport || !detailedPassport) return;
+  function buildPassportText(): string {
+    if (!passport || !detailedPassport) return "";
     const lines: string[] = [
       `=== AirPC Hardware Passport (v${APP_VERSION}) ===`,
       `Host: ${passport.hostName}`,
@@ -945,8 +1063,14 @@
         (d) => `  - ${d.mountPoint} ${d.kind} (${d.fileSystem}): ${formatBytes(d.availableBytes, lang)} free / ${formatBytes(d.totalBytes, lang)}`
       ),
     ];
+    return lines.join("\n");
+  }
+
+  async function copyFullPassport() {
+    const text = buildPassportText();
+    if (!text) return;
     try {
-      await navigator.clipboard.writeText(lines.join("\n"));
+      await navigator.clipboard.writeText(text);
       specsCopied = true;
       setTimeout(() => {
         specsCopied = false;
@@ -954,6 +1078,22 @@
     } catch {
       // Ignore clipboard failures
     }
+  }
+
+  function downloadPassport(format: "txt" | "json") {
+    if (!passport || !detailedPassport) return;
+    const content =
+      format === "json"
+        ? JSON.stringify({ passport, detailed: detailedPassport }, null, 2)
+        : buildPassportText();
+    const mime = format === "json" ? "application/json" : "text/plain;charset=utf-8";
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `AirPC-Passport-${passport.hostName || "PC"}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function toggleItem(id: string) {
@@ -1028,7 +1168,7 @@
   }
 </script>
 
-<div class="min-h-screen bg-slate-950 text-slate-100">
+<div class="min-h-screen bg-slate-950 text-slate-100 {theme === 'light' ? 'theme-light' : ''}">
   <!-- Top Header -->
   <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-900/85 backdrop-blur">
     <div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-3.5">
@@ -1086,6 +1226,19 @@
           <span>{t.aboutBtn}</span>
         </button>
 
+        <button
+          type="button"
+          onclick={toggleTheme}
+          title={t.themeToggleTitle}
+          class="cursor-pointer rounded-lg border border-slate-700/80 bg-slate-900 p-1.5 text-slate-300 transition hover:border-slate-600 hover:text-white"
+        >
+          {#if theme === "dark"}
+            <Sun class="h-3.5 w-3.5 text-amber-300" />
+          {:else}
+            <Moon class="h-3.5 w-3.5 text-sky-400" />
+          {/if}
+        </button>
+
         <div
           class="flex rounded-lg border border-slate-700/80 bg-slate-900 p-0.5 text-xs font-semibold"
           role="group"
@@ -1121,6 +1274,7 @@
         { id: "duplicates", icon: Files, label: t.tabs.duplicates },
         { id: "activity", icon: Activity, label: t.tabs.activity },
         { id: "startup", icon: Power, label: t.tabs.startup },
+        { id: "apps", icon: Package, label: t.tabs.apps },
         { id: "passport", icon: Laptop, label: t.tabs.passport },
       ] as tab (tab.id)}
         {@const TabIcon = tab.icon}
@@ -1551,26 +1705,72 @@
     <!-- TAB 2: DISK ANALYZER -->
     {:else if activeTab === "analyzer"}
       <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
-        <div>
-          <h2 class="text-lg font-bold text-white">{t.analyzerTitle}</h2>
-          <p class="mt-0.5 text-xs text-slate-400">{t.analyzerSubtitle}</p>
-        </div>
-
-        <div class="flex flex-wrap gap-2">
-          {#each quickPaths as qp}
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-white">{t.analyzerTitle}</h2>
+            <p class="mt-0.5 text-xs text-slate-400">{t.analyzerSubtitle}</p>
+          </div>
+          <div class="flex rounded-xl border border-slate-800 bg-slate-950 p-0.5 text-xs font-semibold">
             <button
               type="button"
-              onclick={() => analyzePath(qp.path)}
-              class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500/40 hover:text-sky-300"
+              onclick={() => (analyzerMode = "folders")}
+              class="cursor-pointer rounded-lg px-3 py-1.5 transition {analyzerMode === 'folders'
+                ? 'bg-sky-500 text-slate-950'
+                : 'text-slate-400 hover:text-slate-200'}"
             >
-              <HardDrive class="h-3.5 w-3.5" />
-              <span>{qp.label}</span>
+              {t.analyzerModeFolders}
             </button>
-          {/each}
+            <button
+              type="button"
+              onclick={() => (analyzerMode = "large")}
+              class="cursor-pointer rounded-lg px-3 py-1.5 transition {analyzerMode === 'large'
+                ? 'bg-sky-500 text-slate-950'
+                : 'text-slate-400 hover:text-slate-200'}"
+            >
+              {t.analyzerModeLargeFiles}
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-2">
+            {#each quickPaths as qp}
+              <button
+                type="button"
+                onclick={() => analyzePath(qp.path)}
+                class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500/40 hover:text-sky-300"
+              >
+                <HardDrive class="h-3.5 w-3.5" />
+                <span>{qp.label}</span>
+              </button>
+            {/each}
+          </div>
+
+          {#if analyzerMode === "large"}
+            <div class="flex items-center gap-2 text-xs">
+              <span class="text-slate-400">{t.largeFilesMinLabel}:</span>
+              <div class="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+                {#each LARGE_MB_OPTIONS as mb}
+                  <button
+                    type="button"
+                    onclick={() => {
+                      minLargeMb = mb;
+                      if (analyzerInput) analyzePath(analyzerInput);
+                    }}
+                    class="cursor-pointer rounded-md px-2 py-1 font-medium transition {minLargeMb === mb
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'text-slate-400 hover:text-slate-200'}"
+                  >
+                    {mb >= 1024 ? "1 GB" : `${mb} MB`}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
         </div>
 
         <div class="flex flex-wrap gap-2">
-          {#if analysis?.parentPath}
+          {#if analyzerMode === "folders" && analysis?.parentPath}
             <button
               type="button"
               onclick={() => analyzePath(analysis!.parentPath!)}
@@ -1602,64 +1802,118 @@
         </div>
       </section>
 
-      {#if !analysis && !isAnalyzing}
-        <section class="rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 p-10 text-center text-sm text-slate-400">
-          {t.analyzerEmpty}
-        </section>
-      {:else if analysis}
-        <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-            <span class="font-mono text-slate-200">{analysis.currentPath}</span>
-            <span>{t.analyzerTopLabel(analysis.entries.length, formatDuration(analysis.durationMs, lang))}</span>
-          </div>
+      {#if analyzerMode === "folders"}
+        {#if !analysis && !isAnalyzing}
+          <section class="rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 p-10 text-center text-sm text-slate-400">
+            {t.analyzerEmpty}
+          </section>
+        {:else if analysis}
+          <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <span class="font-mono text-slate-200">{analysis.currentPath}</span>
+              <span>{t.analyzerTopLabel(analysis.entries.length, formatDuration(analysis.durationMs, lang))}</span>
+            </div>
 
-          <div class="space-y-2.5">
-            {#each analysis.entries as entry (entry.path)}
-              {@const pct = analysis.totalBytes > 0 ? Math.max(2, Math.round((entry.sizeBytes / analysis.totalBytes) * 100)) : 0}
-              <div class="rounded-xl border border-slate-800/80 bg-slate-950/50 p-3">
-                <div class="flex items-center justify-between gap-3">
-                  <div class="flex min-w-0 items-center gap-2.5">
-                    {#if entry.isDir}
+            <div class="space-y-2.5">
+              {#each analysis.entries as entry (entry.path)}
+                {@const pct = analysis.totalBytes > 0 ? Math.max(2, Math.round((entry.sizeBytes / analysis.totalBytes) * 100)) : 0}
+                <div class="rounded-xl border border-slate-800/80 bg-slate-950/50 p-3">
+                  <div class="flex items-center justify-between gap-3">
+                    <div class="flex min-w-0 items-center gap-2.5">
+                      {#if entry.isDir}
+                        <button
+                          type="button"
+                          onclick={() => analyzePath(entry.path)}
+                          class="flex min-w-0 cursor-pointer items-center gap-2 text-left text-sm font-semibold text-sky-300 hover:underline"
+                        >
+                          <Folder class="h-4 w-4 shrink-0 text-sky-400" />
+                          <span class="truncate">{entry.name}</span>
+                        </button>
+                      {:else}
+                        <span class="truncate text-sm font-medium text-white">{entry.name}</span>
+                      {/if}
+                      {#if entry.modifiedAtMs}
+                        <span class="hidden rounded bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-500 sm:inline">
+                          {formatDateShort(entry.modifiedAtMs, lang)}
+                        </span>
+                      {/if}
+                    </div>
+
+                    <div class="flex shrink-0 items-center gap-3">
                       <button
                         type="button"
-                        onclick={() => analyzePath(entry.path)}
-                        class="flex min-w-0 cursor-pointer items-center gap-2 text-left text-sm font-semibold text-sky-300 hover:underline"
+                        title={t.revealBtn}
+                        onclick={(e) => revealInFolder(entry.path, e)}
+                        class="cursor-pointer rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:border-sky-500/40 hover:text-sky-300"
                       >
-                        <Folder class="h-4 w-4 shrink-0 text-sky-400" />
-                        <span class="truncate">{entry.name}</span>
+                        <FolderOpen class="h-3.5 w-3.5" />
                       </button>
-                    {:else}
-                      <span class="truncate text-sm font-medium text-white">{entry.name}</span>
-                    {/if}
-                    {#if entry.modifiedAtMs}
-                      <span class="hidden rounded bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-500 sm:inline">
-                        {formatDateShort(entry.modifiedAtMs, lang)}
-                      </span>
-                    {/if}
+                      <div class="text-right">
+                        <p class="text-sm font-bold text-white">{formatBytes(entry.sizeBytes, lang)}</p>
+                        <p class="text-[11px] text-slate-500">{pct}%</p>
+                      </div>
+                    </div>
                   </div>
-
-                  <div class="flex shrink-0 items-center gap-3">
+                  <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div class="h-full rounded-full bg-sky-500" style="width: {pct}%"></div>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          </section>
+        {/if}
+      {:else}
+        {#if !largeFiles && !isAnalyzing}
+          <section class="rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 p-10 text-center text-sm text-slate-400">
+            {t.analyzerEmpty}
+          </section>
+        {:else if largeFiles && largeFiles.files.length === 0}
+          <section class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-8 text-center text-sm font-medium text-emerald-200">
+            {t.largeFilesNone}
+          </section>
+        {:else if largeFiles}
+          <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+            <div class="text-xs font-medium text-slate-300">
+              {t.largeFilesSummary(largeFiles.files.length, formatBytes(largeFiles.totalBytes, lang), formatDuration(largeFiles.durationMs, lang))}
+            </div>
+            <div class="divide-y divide-slate-800/60 rounded-xl border border-slate-800/80 bg-slate-950/50">
+              {#each largeFiles.files as file (file.path)}
+                <div class="flex items-center justify-between gap-3 px-4 py-2.5">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="truncate text-sm font-medium text-white">{file.name}</span>
+                      {#if file.modifiedAtMs}
+                        <span class="rounded bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-500">
+                          {formatDateShort(file.modifiedAtMs, lang)}
+                        </span>
+                      {/if}
+                    </div>
+                    <p class="truncate text-xs text-slate-500">{file.path}</p>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <span class="text-sm font-bold text-sky-300">{formatBytes(file.sizeBytes, lang)}</span>
                     <button
                       type="button"
                       title={t.revealBtn}
-                      onclick={(e) => revealInFolder(entry.path, e)}
+                      onclick={(e) => revealInFolder(file.path, e)}
                       class="cursor-pointer rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:border-sky-500/40 hover:text-sky-300"
                     >
                       <FolderOpen class="h-3.5 w-3.5" />
                     </button>
-                    <div class="text-right">
-                      <p class="text-sm font-bold text-white">{formatBytes(entry.sizeBytes, lang)}</p>
-                      <p class="text-[11px] text-slate-500">{pct}%</p>
-                    </div>
+                    <button
+                      type="button"
+                      title={t.cleanBtn}
+                      onclick={() => trashSingleFile(file.path)}
+                      class="cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
-                <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                  <div class="h-full rounded-full bg-sky-500" style="width: {pct}%"></div>
-                </div>
-              </div>
-            {/each}
-          </div>
-        </section>
+              {/each}
+            </div>
+          </section>
+        {/if}
       {/if}
 
     <!-- TAB: DUPLICATES -->
@@ -1949,6 +2203,70 @@
         {/if}
       {/if}
 
+    <!-- TAB: INSTALLED APPS -->
+    {:else if activeTab === "apps"}
+      <section class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:flex-row sm:items-center">
+        <div>
+          <h2 class="text-lg font-bold text-white">{t.appsTitle}</h2>
+          <p class="mt-0.5 text-xs text-slate-400">{t.appsSubtitle}</p>
+        </div>
+        <button
+          type="button"
+          onclick={loadInstalledApps}
+          disabled={isLoadingApps}
+          class="inline-flex cursor-pointer items-center gap-2 self-start rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+        >
+          <RefreshCw class="h-3.5 w-3.5 {isLoadingApps ? 'animate-spin' : ''}" />
+          <span>{t.startupRefresh}</span>
+        </button>
+      </section>
+
+      {#if installedApps}
+        {#if installedApps.length === 0}
+          <div class="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-sm text-slate-400">
+            {t.appsEmpty}
+          </div>
+        {:else}
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="relative flex-1 min-w-[220px]">
+              <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                type="text"
+                bind:value={appsSearch}
+                placeholder={t.appsSearchPlaceholder}
+                class="w-full rounded-xl border border-slate-800 bg-slate-900/80 py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+            <span class="text-xs font-medium text-slate-400">{t.appsCount(filteredApps.length)}</span>
+          </div>
+
+          <section class="divide-y divide-slate-800/70 rounded-2xl border border-slate-800 bg-slate-900/70">
+            {#each filteredApps as app (app.id)}
+              <div class="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
+                <div class="min-w-0 space-y-0.5">
+                  <p class="truncate text-sm font-semibold text-white">{app.name}</p>
+                  <p class="truncate text-xs text-slate-400">
+                    {app.publisher || "—"}{app.version ? ` • v${app.version}` : ""}{app.installDate ? ` • ${app.installDate}` : ""}
+                  </p>
+                </div>
+                <div class="flex shrink-0 items-center gap-3">
+                  {#if app.estimatedBytes > 0}
+                    <span class="text-sm font-bold text-sky-300">{formatBytes(app.estimatedBytes, lang)}</span>
+                  {/if}
+                  <button
+                    type="button"
+                    onclick={() => launchUninstaller(app)}
+                    class="cursor-pointer rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+                  >
+                    {t.appsUninstallBtn}
+                  </button>
+                </div>
+              </div>
+            {/each}
+          </section>
+        {/if}
+      {/if}
+
     <!-- TAB 5: PC PASSPORT -->
     {:else if activeTab === "passport"}
       <section class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:flex-row sm:items-center">
@@ -2079,19 +2397,37 @@
             </button>
 
             {#if showDetailedPassport && detailedPassport}
-              <button
-                type="button"
-                onclick={copyFullPassport}
-                class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-              >
-                {#if specsCopied}
-                  <Check class="h-3.5 w-3.5 text-emerald-400" />
-                  <span>{t.copiedReport}</span>
-                {:else}
-                  <Copy class="h-3.5 w-3.5 text-sky-400" />
-                  <span>{t.passportCopySpecs}</span>
-                {/if}
-              </button>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onclick={() => downloadPassport("txt")}
+                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                >
+                  <Download class="h-3.5 w-3.5 text-emerald-400" />
+                  <span>{t.passportExportTxt}</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={() => downloadPassport("json")}
+                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                >
+                  <Download class="h-3.5 w-3.5 text-sky-400" />
+                  <span>{t.passportExportJson}</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={copyFullPassport}
+                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                >
+                  {#if specsCopied}
+                    <Check class="h-3.5 w-3.5 text-emerald-400" />
+                    <span>{t.copiedReport}</span>
+                  {:else}
+                    <Copy class="h-3.5 w-3.5 text-sky-400" />
+                    <span>{t.passportCopySpecs}</span>
+                  {/if}
+                </button>
+              </div>
             {/if}
           </div>
 

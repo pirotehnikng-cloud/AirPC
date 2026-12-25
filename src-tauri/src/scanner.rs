@@ -87,6 +87,17 @@ pub struct QuickPath {
     pub path: String,
 }
 
+/// Result of scanning for the Top 50 largest individual files.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LargeFilesResult {
+    pub scanned_path: String,
+    pub min_mb: u64,
+    pub total_bytes: u64,
+    pub files: Vec<AnalyzedEntry>,
+    pub duration_ms: u64,
+}
+
 #[derive(Debug, Clone)]
 struct Candidate {
     name: String,
@@ -535,6 +546,50 @@ pub fn analyze_directory(raw_path: &str) -> Result<DirectoryAnalysis, String> {
         parent_path,
         total_bytes,
         entries,
+        duration_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+/// Scans `raw_path` recursively and returns the Top 50 largest individual files >= `min_mb`.
+pub fn find_large_files(raw_path: &str, min_mb: u64) -> Result<LargeFilesResult, String> {
+    let started = Instant::now();
+    let dir = PathBuf::from(raw_path);
+    if !dir.exists() || !dir.is_dir() {
+        return Err("Directory does not exist or is not accessible".to_string());
+    }
+
+    let min_bytes = min_mb.max(1).saturating_mul(1024 * 1024);
+    let mut files: Vec<AnalyzedEntry> = Vec::new();
+
+    for entry in WalkDir::new(&dir).skip_hidden(true).into_iter().flatten() {
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_file() && meta.len() >= min_bytes {
+                let p = entry.path();
+                let name = p
+                    .file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                files.push(AnalyzedEntry {
+                    name,
+                    path: p.to_string_lossy().to_string(),
+                    size_bytes: meta.len(),
+                    file_count: 1,
+                    is_dir: false,
+                    modified_at_ms: get_modified_ms(&p),
+                });
+            }
+        }
+    }
+
+    files.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    files.truncate(50);
+    let total_bytes = files.iter().map(|f| f.size_bytes).sum();
+
+    Ok(LargeFilesResult {
+        scanned_path: dir.to_string_lossy().to_string(),
+        min_mb,
+        total_bytes,
+        files,
         duration_ms: started.elapsed().as_millis() as u64,
     })
 }
