@@ -29,12 +29,14 @@ Most PC cleaners are either bloated, full of ads/subscriptions, or dangerously v
 
 ---
 
-## Features (v0.7.0)
+## Features (v0.8.0)
 
-### 1. Safe Cache Cleaner (*"Where did my gigabytes go?"*)
+### 1. Safe Cache Cleaner & One-Click PC Health Verdict
+- **One-Click PC Health Verdict:** Instant health score (`0-100`) summarizing safe cache, OS Trash, active startup apps, and RAM/CPU load.
 - **Messengers** — Media caches from Telegram Desktop (`user_data`), Discord, and WhatsApp.
 - **Browsers** — Temporary web caches from Chrome, Edge, Yandex Browser, Brave, and Firefox.
 - **Forgotten Installers** — `.exe`, `.msi`, `.dmg`, `.pkg`, `.iso`, `.zip`, `.rar`, `.7z` in `Downloads` with selectable age threshold (**7 / 30 / 90 / 365 days**).
+- **Games & Shader Cache** — Steam (`shadercache`, `depotcache`, `htmlcache`), Epic Games, NVIDIA (`DXCache`/`GLCache`), AMD, and DirectX shader caches.
 - **System & Temp** — Application temporary folders and logs *(in-use files skipped automatically)*.
 - **Developer Caches (optional toggle)** — `npm`, `pip`, `Cargo` caches, `node_modules`, and Rust `target/` folders.
 - **Extras:** Search & sort (size/date), **Exclusions whitelist**, **Reveal in folder**, **Cleanup history & lifetime freed counter**, and **OS Recycle Bin / Trash** inspection & emptying (Windows & macOS, with confirmation).
@@ -53,12 +55,13 @@ Most PC cleaners are either bloated, full of ads/subscriptions, or dangerously v
 ### 5. Startup Auditor
 - Lists user-level startup entries (Windows `HKCU\Run` & Startup folder, macOS `LaunchAgents`, Linux `~/.config/autostart`) with **one-click reversible disable/enable**.
 
-### 6. Installed Programs (Windows)
+### 6. Installed Programs & AppData Leftovers (Windows)
 - Lists installed software with publisher, version, install date, estimated size, search, and one-click OS uninstaller launch.
+- **Scan AppData Leftovers:** Finds large folders (`≥ 10 MB`) in `AppData\Local` and `AppData\Roaming` not matching installed apps.
 
 ### 7. PC Passport
 - OS, kernel, uptime, CPU model & cores, RAM usage, drives (`SSD`/`HDD`, free space bar), **SSD/HDD Health status** (Windows), and **laptop battery charge + health / wear %** (Windows & macOS).
-- **Expandable Detailed Hardware Specs:** GPUs (VRAM, driver, resolution/Hz), individual **RAM sticks** (slot, type, MHz, manufacturer, part number), **Motherboard & BIOS**, detailed CPU (socket, clock, L2/L3 cache), network adapters (MAC/IP), audio devices, plus **Copy**, **Save .TXT**, and **Save .JSON** export.
+- **Expandable Detailed Hardware Specs:** GPUs with true **64-bit VRAM detection** (`> 4 GB` supported), driver, resolution/Hz; individual **RAM sticks** (slot, type, MHz, manufacturer, part number); **Motherboard & BIOS**; detailed CPU (socket, clock, L2/L3 cache); network adapters (MAC/IP); audio devices; plus **Copy**, **Save .TXT**, and **Save .JSON** export.
 
 ---
 

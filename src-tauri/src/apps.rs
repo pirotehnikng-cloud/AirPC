@@ -1,4 +1,10 @@
+use jwalk::WalkDir;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 /// Installed application entry discovered from the OS registry / package list.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -11,6 +17,17 @@ pub struct InstalledApp {
     pub install_date: String,
     pub estimated_bytes: u64,
     pub uninstall_string: String,
+}
+
+/// Potential leftover folder in AppData not matching any currently installed app.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppDataLeftover {
+    pub name: String,
+    pub path: String,
+    pub location: String,
+    pub size_bytes: u64,
+    pub modified_at_ms: Option<u64>,
 }
 
 #[cfg(target_os = "windows")]
@@ -131,4 +148,126 @@ pub fn list_installed_apps() -> Vec<InstalledApp> {
 
 pub fn uninstall_app(uninstall_string: &str) -> Result<(), String> {
     platform::launch_uninstaller(uninstall_string)
+}
+
+fn measure_dir_bytes(path: &Path) -> u64 {
+    let mut total = 0u64;
+    for entry in WalkDir::new(path).skip_hidden(false).into_iter().flatten() {
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+fn get_mod_ms(path: &Path) -> Option<u64> {
+    let meta = fs::metadata(path).ok()?;
+    let m = meta.modified().ok()?;
+    Some(m.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+}
+
+/// Scans AppData\Local and AppData\Roaming for folders >= 10 MB that do not match known OS/installed apps.
+pub fn find_appdata_leftovers() -> Vec<AppDataLeftover> {
+    let installed = list_installed_apps();
+    let mut known_tokens: HashSet<String> = HashSet::new();
+    for app in &installed {
+        for word in app.name.split(|c: char| !c.is_alphanumeric()) {
+            if word.len() >= 3 {
+                known_tokens.insert(word.to_ascii_lowercase());
+            }
+        }
+        for word in app.publisher.split(|c: char| !c.is_alphanumeric()) {
+            if word.len() >= 3 {
+                known_tokens.insert(word.to_ascii_lowercase());
+            }
+        }
+    }
+
+    const SYSTEM_ALLOWLIST: &[&str] = &[
+        "microsoft",
+        "windows",
+        "packages",
+        "programs",
+        "temp",
+        "crashdumps",
+        "d3dscache",
+        "nvidia",
+        "amd",
+        "intel",
+        "google",
+        "mozilla",
+        "yandex",
+        "brave",
+        "telegram",
+        "discord",
+        "whatsapp",
+        "steam",
+        "epicgameslauncher",
+        "squirrel",
+        "electron",
+        "npm-cache",
+        "pip",
+        "cargo",
+        "rustup",
+        "airpc",
+        "tauri",
+        "webview2",
+        "connecteddevicesplatform",
+        "peerdistrep",
+        "diagnostics",
+        "assembly",
+        "fontconfig",
+    ];
+
+    let mut candidates = Vec::new();
+    if let Some(local) = dirs::data_local_dir() {
+        if let Ok(rd) = fs::read_dir(&local) {
+            for e in rd.flatten() {
+                if e.path().is_dir() {
+                    candidates.push(("AppData\\Local".to_string(), e.path()));
+                }
+            }
+        }
+    }
+    if let Some(roaming) = dirs::data_dir() {
+        if let Ok(rd) = fs::read_dir(&roaming) {
+            for e in rd.flatten() {
+                if e.path().is_dir() {
+                    candidates.push(("AppData\\Roaming".to_string(), e.path()));
+                }
+            }
+        }
+    }
+
+    const MIN_BYTES: u64 = 10 * 1024 * 1024;
+    let mut results: Vec<AppDataLeftover> = candidates
+        .into_par_iter()
+        .filter_map(|(loc, path)| {
+            let name = path.file_name()?.to_string_lossy().to_string();
+            let lower = name.to_ascii_lowercase();
+            if SYSTEM_ALLOWLIST.iter().any(|s| lower.contains(s)) {
+                return None;
+            }
+            if known_tokens.iter().any(|tok| lower.contains(tok) || tok.contains(&lower)) {
+                return None;
+            }
+            let size_bytes = measure_dir_bytes(&path);
+            if size_bytes < MIN_BYTES {
+                return None;
+            }
+            Some(AppDataLeftover {
+                name,
+                path: path.to_string_lossy().to_string(),
+                location: loc,
+                size_bytes,
+                modified_at_ms: get_mod_ms(&path),
+            })
+        })
+        .collect();
+
+    results.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    results.truncate(30);
+    results
 }

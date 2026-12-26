@@ -80,6 +80,23 @@ export interface InstalledApp {
   uninstallString: string;
 }
 
+export interface AppDataLeftover {
+  name: string;
+  path: string;
+  location: string;
+  sizeBytes: number;
+  modifiedAtMs?: number | null;
+}
+
+export interface HealthVerdict {
+  cleanableBytes: number;
+  trashBytes: number;
+  startupEnabledCount: number;
+  memoryUsedPercent: number;
+  cpuPercent: number;
+  score: number;
+}
+
 export interface DuplicateFile {
   name: string;
   path: string;

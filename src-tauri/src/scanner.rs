@@ -316,6 +316,54 @@ fn system_temp_candidates() -> Vec<Candidate> {
     out
 }
 
+fn game_candidates() -> Vec<Candidate> {
+    let mut out = Vec::new();
+    let local = dirs::data_local_dir();
+    let home = dirs::home_dir();
+
+    if let Some(ref base) = local {
+        // DirectX / NVIDIA / AMD Shader Caches
+        push_if_exists(&mut out, "DirectX Shader Cache (D3DSCache)", Some(base.join("D3DSCache")));
+        push_if_exists(&mut out, "NVIDIA DXCache", Some(base.join("NVIDIA/DXCache")));
+        push_if_exists(&mut out, "NVIDIA GLCache", Some(base.join("NVIDIA/GLCache")));
+        push_if_exists(&mut out, "AMD DxCache", Some(base.join("AMD/DxCache")));
+        push_if_exists(&mut out, "AMD GLCache", Some(base.join("AMD/GLCache")));
+        // Steam & Epic web/shader caches
+        push_if_exists(&mut out, "Steam Web Cache", Some(base.join("Steam/htmlcache")));
+        push_if_exists(&mut out, "Epic Games Web Cache", Some(base.join("EpicGamesLauncher/Saved/webcache")));
+        push_if_exists(&mut out, "Epic Games Web Cache (4147)", Some(base.join("EpicGamesLauncher/Saved/webcache_4147")));
+        push_if_exists(&mut out, "Epic Games Web Cache (4430)", Some(base.join("EpicGamesLauncher/Saved/webcache_4430")));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let steam_paths = [
+            PathBuf::from(r"C:\Program Files (x86)\Steam"),
+            PathBuf::from(r"D:\Steam"),
+        ];
+        for steam in steam_paths {
+            push_if_exists(
+                &mut out,
+                "Steam Shader Cache",
+                Some(steam.join("steamapps/shadercache")),
+            );
+            push_if_exists(&mut out, "Steam Depot Cache", Some(steam.join("depotcache")));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    if let Some(ref h) = home {
+        push_if_exists(
+            &mut out,
+            "Steam Shader Cache (macOS)",
+            Some(h.join("Library/Application Support/Steam/steamapps/shadercache")),
+        );
+    }
+
+    let _ = home;
+    out
+}
+
 fn devtools_candidates() -> Vec<Candidate> {
     let mut out = Vec::new();
     let local = dirs::data_local_dir();
@@ -367,6 +415,7 @@ pub fn scan_all(include_devtools: bool, min_installer_days: u64) -> ScanResult {
         ("messengers", messenger_candidates(), false),
         ("browsers", browser_candidates(), false),
         ("installers", installer_candidates(min_installer_days), false),
+        ("games", game_candidates(), false),
         ("system", system_temp_candidates(), false),
     ];
 

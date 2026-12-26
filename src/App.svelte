@@ -19,8 +19,10 @@
     Folder,
     FolderArchive,
     FolderOpen,
+    Gamepad2,
     Globe,
     HardDrive,
+    HeartPulse,
     HelpCircle,
     History,
     Info,
@@ -56,11 +58,13 @@
     ActiveTab,
     ActivitySnapshot,
     CleanHistory,
+    AppDataLeftover,
     CleanResult,
     CleanableItem,
     DetailedPassport,
     DirectoryAnalysis,
     DuplicateScanResult,
+    HealthVerdict,
     InstalledApp,
     Lang,
     LargeFilesResult,
@@ -74,7 +78,7 @@
     AppUsage,
   } from "./lib/types";
 
-  const APP_VERSION = "0.7.0";
+  const APP_VERSION = "0.8.0";
   const HISTORY_KEY = "airpc_clean_history";
   const EXCLUSIONS_KEY = "airpc_excluded_paths";
   const THEME_KEY = "airpc_theme";
@@ -163,6 +167,12 @@
   let isLoadingApps = $state(false);
   let installedApps = $state<InstalledApp[] | null>(null);
   let appsSearch = $state("");
+  let isScanningLeftovers = $state(false);
+  let appdataLeftovers = $state<AppDataLeftover[] | null>(null);
+
+  // Health verdict state
+  let isCheckingHealth = $state(false);
+  let healthVerdict = $state<HealthVerdict | null>(null);
 
   // Activity state
   let isLoadingActivity = $state(false);
@@ -603,6 +613,68 @@
           files: remaining,
           totalBytes: remaining.reduce((a, f) => a + f.sizeBytes, 0),
         };
+      }
+    } catch (err) {
+      errorMessage = String(err);
+    } finally {
+      isCleaning = false;
+    }
+  }
+
+  async function runHealthCheck() {
+    isCheckingHealth = true;
+    errorMessage = null;
+    try {
+      if (isTauriRuntime()) {
+        healthVerdict = await invoke<HealthVerdict>("get_health_verdict");
+      } else {
+        await new Promise((r) => setTimeout(r, 350));
+        healthVerdict = {
+          cleanableBytes: 11_220_000_000,
+          trashBytes: 2_400_000_000,
+          startupEnabledCount: 5,
+          memoryUsedPercent: 44,
+          cpuPercent: 18.4,
+          score: 88,
+        };
+      }
+    } catch (err) {
+      errorMessage = String(err);
+    } finally {
+      isCheckingHealth = false;
+    }
+  }
+
+  async function loadAppDataLeftovers() {
+    isScanningLeftovers = true;
+    errorMessage = null;
+    try {
+      if (isTauriRuntime()) {
+        appdataLeftovers = await invoke<AppDataLeftover[]>("get_appdata_leftovers");
+      } else {
+        await new Promise((r) => setTimeout(r, 300));
+        appdataLeftovers = [
+          { name: "OldAppSetup", path: "C:\\Users\\Demo\\AppData\\Local\\OldAppSetup", location: "AppData\\Local", sizeBytes: 480_000_000, modifiedAtMs: Date.now() - 90 * 86_400_000 },
+        ];
+      }
+    } catch (err) {
+      errorMessage = String(err);
+    } finally {
+      isScanningLeftovers = false;
+    }
+  }
+
+  async function trashLeftover(path: string) {
+    isCleaning = true;
+    errorMessage = null;
+    try {
+      if (isTauriRuntime()) {
+        const res = await invoke<CleanResult>("clean_selected", { paths: [path] });
+        saveHistory(res.freedBytes, res.deletedCount);
+        await loadTrashInfo();
+      }
+      if (appdataLeftovers) {
+        appdataLeftovers = appdataLeftovers.filter((l) => l.path !== path);
       }
     } catch (err) {
       errorMessage = String(err);
@@ -1158,6 +1230,8 @@
         return Globe;
       case "installers":
         return FolderArchive;
+      case "games":
+        return Gamepad2;
       case "system":
         return Wrench;
       case "devtools":
@@ -1308,6 +1382,63 @@
 
     <!-- TAB 1: CLEANER -->
     {#if activeTab === "cleaner"}
+      <!-- One-Click PC Health Verdict -->
+      <section class="rounded-2xl border border-slate-800 bg-gradient-to-r from-sky-500/10 via-slate-900/80 to-emerald-500/10 p-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+              <HeartPulse class="h-5 w-5" />
+            </div>
+            <div>
+              <h2 class="text-sm font-bold text-white">{t.healthTitle}</h2>
+              {#if healthVerdict}
+                <p class="text-xs {healthVerdict.score >= 80 ? 'text-emerald-300' : 'text-amber-300'}">
+                  {t.healthScoreLabel(healthVerdict.score)} — {healthVerdict.score >= 80 ? t.healthGoodText : t.healthWarnText}
+                </p>
+              {/if}
+            </div>
+          </div>
+          <button
+            type="button"
+            onclick={runHealthCheck}
+            disabled={isCheckingHealth}
+            class="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+          >
+            <RefreshCw class="h-3.5 w-3.5 {isCheckingHealth ? 'animate-spin' : ''}" />
+            <span>{isCheckingHealth ? t.healthScanning : t.healthBtn}</span>
+          </button>
+        </div>
+
+        {#if healthVerdict}
+          <div class="mt-3 grid grid-cols-2 gap-2.5 border-t border-slate-800/70 pt-3 sm:grid-cols-4 text-xs">
+            <div class="rounded-xl border border-slate-800/80 bg-slate-950/50 p-2.5">
+              <p class="text-slate-400">{t.healthMetricCache}</p>
+              <p class="mt-0.5 font-bold text-sky-300">{formatBytes(healthVerdict.cleanableBytes, lang)}</p>
+            </div>
+            <div class="rounded-xl border border-slate-800/80 bg-slate-950/50 p-2.5">
+              <p class="text-slate-400">{t.healthMetricTrash}</p>
+              <p class="mt-0.5 font-bold text-amber-300">{formatBytes(healthVerdict.trashBytes, lang)}</p>
+            </div>
+            <button
+              type="button"
+              onclick={() => switchTab("startup")}
+              class="cursor-pointer rounded-xl border border-slate-800/80 bg-slate-950/50 p-2.5 text-left hover:border-sky-500/40"
+            >
+              <p class="text-slate-400">{t.healthMetricStartup}</p>
+              <p class="mt-0.5 font-bold text-white">{healthVerdict.startupEnabledCount}</p>
+            </button>
+            <button
+              type="button"
+              onclick={() => switchTab("activity")}
+              class="cursor-pointer rounded-xl border border-slate-800/80 bg-slate-950/50 p-2.5 text-left hover:border-sky-500/40"
+            >
+              <p class="text-slate-400">{t.healthMetricLoad}</p>
+              <p class="mt-0.5 font-bold text-emerald-300">{healthVerdict.memoryUsedPercent}% / {healthVerdict.cpuPercent.toFixed(0)}%</p>
+            </button>
+          </div>
+        {/if}
+      </section>
+
       {#if cleanHistory.totalFreedBytes > 0}
         <div class="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2210,16 +2341,77 @@
           <h2 class="text-lg font-bold text-white">{t.appsTitle}</h2>
           <p class="mt-0.5 text-xs text-slate-400">{t.appsSubtitle}</p>
         </div>
-        <button
-          type="button"
-          onclick={loadInstalledApps}
-          disabled={isLoadingApps}
-          class="inline-flex cursor-pointer items-center gap-2 self-start rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-        >
-          <RefreshCw class="h-3.5 w-3.5 {isLoadingApps ? 'animate-spin' : ''}" />
-          <span>{t.startupRefresh}</span>
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onclick={loadAppDataLeftovers}
+            disabled={isScanningLeftovers}
+            class="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+          >
+            <Search class="h-3.5 w-3.5 {isScanningLeftovers ? 'animate-spin' : ''}" />
+            <span>{isScanningLeftovers ? t.appsLeftoversScanning : t.appsLeftoversBtn}</span>
+          </button>
+          <button
+            type="button"
+            onclick={loadInstalledApps}
+            disabled={isLoadingApps}
+            class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+          >
+            <RefreshCw class="h-3.5 w-3.5 {isLoadingApps ? 'animate-spin' : ''}" />
+            <span>{t.startupRefresh}</span>
+          </button>
+        </div>
       </section>
+
+      {#if appdataLeftovers}
+        <section class="rounded-2xl border border-amber-500/30 bg-slate-900/70 p-5 space-y-3">
+          <div>
+            <h3 class="text-sm font-bold text-amber-300">{t.appsLeftoversTitle}</h3>
+            <p class="mt-0.5 text-xs text-slate-400">{t.appsLeftoversHint}</p>
+          </div>
+          {#if appdataLeftovers.length === 0}
+            <p class="text-xs text-emerald-300">{t.appsLeftoversEmpty}</p>
+          {:else}
+            <div class="divide-y divide-slate-800/60 rounded-xl border border-slate-800/80 bg-slate-950/50">
+              {#each appdataLeftovers as item (item.path)}
+                <div class="flex items-center justify-between gap-3 px-4 py-2.5">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="truncate text-sm font-medium text-white">{item.name}</span>
+                      <span class="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-400">{item.location}</span>
+                      {#if item.modifiedAtMs}
+                        <span class="hidden rounded bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-500 sm:inline">
+                          {formatDateShort(item.modifiedAtMs, lang)}
+                        </span>
+                      {/if}
+                    </div>
+                    <p class="truncate text-xs text-slate-500">{item.path}</p>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <span class="text-sm font-bold text-amber-300">{formatBytes(item.sizeBytes, lang)}</span>
+                    <button
+                      type="button"
+                      title={t.revealBtn}
+                      onclick={(e) => revealInFolder(item.path, e)}
+                      class="cursor-pointer rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:border-sky-500/40 hover:text-sky-300"
+                    >
+                      <FolderOpen class="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title={t.cleanBtn}
+                      onclick={() => trashLeftover(item.path)}
+                      class="cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+      {/if}
 
       {#if installedApps}
         {#if installedApps.length === 0}

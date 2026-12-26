@@ -498,6 +498,18 @@ pub struct DetailedPassport {
     pub audio_devices: Vec<AudioDeviceInfo>,
 }
 
+/// One-click PC Health Verdict summary.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthVerdict {
+    pub cleanable_bytes: u64,
+    pub trash_bytes: u64,
+    pub startup_enabled_count: usize,
+    pub memory_used_percent: u32,
+    pub cpu_percent: f32,
+    pub score: u32,
+}
+
 #[cfg(target_os = "windows")]
 pub fn collect_detailed_specs() -> DetailedPassport {
     use std::os::windows::process::CommandExt;
@@ -516,11 +528,26 @@ pub fn collect_detailed_specs() -> DetailedPassport {
 
     let script = r#"
 $ErrorActionPreference = 'SilentlyContinue'
+$gpuClass = @(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*' -ErrorAction SilentlyContinue)
 $gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object {
+  $ctrlName = "$($_.Name)"
   $res = if ($_.CurrentHorizontalResolution -and $_.CurrentVerticalResolution) { "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" } else { "" }
+  $vram = $null
+  $regMatch = $gpuClass | Where-Object { $_.DriverDesc -eq $ctrlName } | Select-Object -First 1
+  if ($regMatch) {
+    $qw = $regMatch.'HardwareInformation.qwMemorySize'
+    if ($qw -is [byte[]] -and $qw.Length -ge 8) {
+      $vram = [int64][BitConverter]::ToUInt64($qw, 0)
+    } elseif ($qw) {
+      $vram = [int64]$qw
+    }
+  }
+  if (-not $vram -and $_.AdapterRAM) {
+    $vram = [int64]$_.AdapterRAM
+  }
   @{
-    name = "$($_.Name)"
-    vram = if ($_.AdapterRAM) { [int64]$_.AdapterRAM } else { $null }
+    name = $ctrlName
+    vram = $vram
     driver = "$($_.DriverVersion)"
     resolution = $res
     refresh = if ($_.CurrentRefreshRate) { [int]$_.CurrentRefreshRate } else { $null }

@@ -98,6 +98,21 @@ export interface Translations {
   appsCount: (count: number) => string;
   passportExportTxt: string;
   passportExportJson: string;
+  healthTitle: string;
+  healthBtn: string;
+  healthScanning: string;
+  healthScoreLabel: (score: number) => string;
+  healthGoodText: string;
+  healthWarnText: string;
+  healthMetricCache: string;
+  healthMetricTrash: string;
+  healthMetricStartup: string;
+  healthMetricLoad: string;
+  appsLeftoversBtn: string;
+  appsLeftoversScanning: string;
+  appsLeftoversTitle: string;
+  appsLeftoversHint: string;
+  appsLeftoversEmpty: string;
   excludeBtn: string;
   exclusionsTitle: (count: number) => string;
   exclusionsEmpty: string;
@@ -189,7 +204,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC никогда не стирает файлы мимо Корзины. Если что-то понадобится вернуть — откройте обычную Корзину и нажмите «Восстановить».",
     aboutBtn: "О программе",
     aboutTitle: "О программе AirPC",
-    aboutSubtitle: "Версия 0.7.0 • Open-Source (MIT)",
+    aboutSubtitle: "Версия 0.8.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC — лёгкая утилита без рекламы и подписок, которая переводит состояние диска на понятный человеку язык и помогает освободить десятки гигабайт без риска сломать систему.",
     aboutGuaranteesTitle: "Почему это безопасно:",
@@ -291,6 +306,21 @@ export const translations: Record<Lang, Translations> = {
     appsCount: (count) => `Программ: ${count}`,
     passportExportTxt: "Скачать .TXT",
     passportExportJson: "Скачать .JSON",
+    healthTitle: "Вердикт здоровья ПК в 1 клик",
+    healthBtn: "Проверить здоровье ПК",
+    healthScanning: "Проверяю...",
+    healthScoreLabel: (score) => `Оценка: ${score}/100`,
+    healthGoodText: "Компьютер в отличной форме!",
+    healthWarnText: "Есть что почистить или оптимизировать — посмотрите карточки ниже.",
+    healthMetricCache: "Безопасный кэш",
+    healthMetricTrash: "Корзина",
+    healthMetricStartup: "В автозагрузке",
+    healthMetricLoad: "Нагрузка RAM / CPU",
+    appsLeftoversBtn: "Найти хвосты в AppData",
+    appsLeftoversScanning: "Ищу остатки...",
+    appsLeftoversTitle: "Возможные остатки в AppData (≥ 10 МБ)",
+    appsLeftoversHint: "Папки в AppData, не совпавшие с установленными программами. Перед удалением откройте папку и убедитесь, что она больше не нужна.",
+    appsLeftoversEmpty: "Крупных остаточных папок в AppData не найдено.",
     excludeBtn: "Не показывать (исключить)",
     exclusionsTitle: (count) => `Исключения (${count})`,
     exclusionsEmpty: "Список исключений пуст.",
@@ -404,6 +434,15 @@ export const translations: Record<Lang, Translations> = {
         tooltipDetail:
           "Показаны только файлы, которые лежат в папке «Загрузки» дольше 30 дней. Если программа уже установлена — установщик больше не нужен.",
       },
+      games: {
+        title: "Игры и шейдеры",
+        description:
+          "Кэш Steam (shadercache, depotcache), Epic Games, NVIDIA DXCache/GLCache, AMD и DirectX.",
+        safetyNote:
+          "Сами игры и сохранения не трогаем — удаляется только временный кэш шейдеров и веб-окна.",
+        tooltipDetail:
+          "Видеодрайверы и лаунчеры заново сгенерируют нужные шейдеры при следующем запуске игры.",
+      },
       system: {
         title: "Система и Temp",
         description: "Временные файлы приложений, кэш распаковки и системные логи.",
@@ -430,7 +469,7 @@ export const translations: Record<Lang, Translations> = {
       "AirPC never wipes files permanently. If you ever need something back, just open your OS Recycle Bin / Trash and restore it.",
     aboutBtn: "About",
     aboutTitle: "About AirPC",
-    aboutSubtitle: "Version 0.7.0 • Open-Source (MIT)",
+    aboutSubtitle: "Version 0.8.0 • Open-Source (MIT)",
     aboutBody:
       "AirPC is a lightweight, ad-free utility that translates disk usage into plain language so you can free tens of gigabytes in seconds without risking important files.",
     aboutGuaranteesTitle: "Why it's safe:",
@@ -532,6 +571,21 @@ export const translations: Record<Lang, Translations> = {
     appsCount: (count) => `Apps: ${count}`,
     passportExportTxt: "Save .TXT",
     passportExportJson: "Save .JSON",
+    healthTitle: "One-Click PC Health Verdict",
+    healthBtn: "Check PC Health",
+    healthScanning: "Checking...",
+    healthScoreLabel: (score) => `Score: ${score}/100`,
+    healthGoodText: "Your PC is in great shape!",
+    healthWarnText: "A few optimizations available — review the metrics below.",
+    healthMetricCache: "Safe cache",
+    healthMetricTrash: "OS Trash",
+    healthMetricStartup: "Startup apps",
+    healthMetricLoad: "RAM / CPU load",
+    appsLeftoversBtn: "Scan AppData Leftovers",
+    appsLeftoversScanning: "Scanning...",
+    appsLeftoversTitle: "Potential AppData Leftovers (≥ 10 MB)",
+    appsLeftoversHint: "AppData folders not matching currently installed programs. Reveal in folder before moving to Trash.",
+    appsLeftoversEmpty: "No large leftover folders found in AppData.",
     excludeBtn: "Ignore (exclude from scans)",
     exclusionsTitle: (count) => `Exclusions (${count})`,
     exclusionsEmpty: "No excluded paths yet.",
@@ -643,6 +697,15 @@ export const translations: Record<Lang, Translations> = {
           "Expand the list to check file dates and uncheck anything you still want to keep.",
         tooltipDetail:
           "Only shows files in Downloads that haven't been modified in over 30 days. Once an app is installed, its setup file is usually no longer needed.",
+      },
+      games: {
+        title: "Games & Shader Cache",
+        description:
+          "Steam (shadercache, depotcache), Epic Games, NVIDIA DXCache/GLCache, AMD & DirectX cache.",
+        safetyNote:
+          "Installed games and save files are never touched — only temporary shader and web caches.",
+        tooltipDetail:
+          "Drivers and game launchers rebuild shader caches automatically on next launch if needed.",
       },
       system: {
         title: "System & Temp",
