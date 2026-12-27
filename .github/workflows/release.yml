@@ -11,13 +11,14 @@ permissions:
 
 jobs:
   publish-tauri:
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: windows-latest
             args: ""
-          - platform: macos-latest
+          - platform: macos-15
             args: "--target universal-apple-darwin"
     runs-on: ${{ matrix.platform }}
     steps:
@@ -30,7 +31,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-15' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2
         with:
